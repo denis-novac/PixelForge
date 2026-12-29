@@ -91,10 +91,29 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   panY: 0,
   showPixelGrid: true,
   tileGridSize: 0,
+  tilePreview3x3: false,
+  showRulers: true,
+  canvasBgMode: 'dark',
+  canvasBgColor: '#1f2937',
   onionSkin: false,
   previewScale: 2,
   timelineOpen: true,
-  timelineHeight: 230,
+  timelineHeight: 224,
+  rightPanelWidth: 268,
+};
+
+export const TOOL_HINTS: Record<ToolId, string> = {
+  pencil: 'Drag: draw · Right-click: secondary · [/]: size · Space: pan',
+  eraser: 'Drag: erase · [/]: size · Shift+Del: clear layer',
+  bucket: 'Click: fill · Toggle Contiguous / Global Replace in options bar',
+  eyedropper: 'Click: sample primary · Right-click: sample secondary',
+  line: 'Drag: line · Shift: snap 0°/45°/90°',
+  rect: 'Drag: rectangle · Shift: constrain square',
+  ellipse: 'Drag: ellipse · Shift: constrain circle',
+  shade: 'Drag: lighten/darken once per stroke · [/]: size',
+  marquee: 'Drag: select region · Arrow keys: nudge · Ctrl+C/V: copy/paste',
+  wand: 'Click: select matching pixels · Adjust Tolerance in options bar',
+  move: 'Drag or Arrow keys: move layer / selection by exact pixels',
 };
 
 export interface ToolMeta {

@@ -1,14 +1,14 @@
 import React from 'react';
-import { FlipHorizontal2, FlipVertical2, Grid } from 'lucide-react';
+import { FlipHorizontal2, FlipVertical2, Grid, LayoutGrid, Ruler, Sparkles } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
-import type { DitherPattern, TileMode } from '../types/pixel';
+import type { CanvasBgMode, DitherPattern, TileMode } from '../types/pixel';
 
 interface OptionsBarProps {
   store: EditorStore;
 }
 
 export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
-  const { activeTool, toolOptions, setToolOptions } = store;
+  const { activeTool, toolOptions, setToolOptions, view, setView } = store;
 
   const showBrush =
     activeTool === 'pencil' ||
@@ -26,9 +26,9 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
   };
 
   return (
-    <div className="h-9 shrink-0 bg-[#212631] border-b border-[#2d3444] px-3 flex items-center justify-between gap-4 overflow-x-auto studio-scroll select-none text-[12px]">
-      <div className="flex items-center gap-3 shrink-0">
-        <span className="font-semibold text-[#fbbf24] capitalize tracking-wide min-w-[54px]">
+    <div className="h-9 shrink-0 bg-[#212631] border-b border-[#2d3444] px-3 flex items-center justify-between gap-3 overflow-x-auto studio-scroll select-none text-[12px]">
+      <div className="flex items-center gap-2.5 shrink-0">
+        <span className="font-semibold text-[#fbbf24] capitalize tracking-wide min-w-[50px]">
           {activeTool === 'rect' ? 'Rectangle' : activeTool === 'wand' ? 'Magic Wand' : activeTool}
         </span>
 
@@ -44,7 +44,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
                 max={16}
                 value={toolOptions.brushSize}
                 onChange={(e) => setOpt('brushSize', Math.max(1, Math.min(16, Number(e.target.value) || 1)))}
-                className="w-11 bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono tabular-nums text-[#e5e9f0] text-center"
+                className="w-11 bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 font-mono tabular-nums text-[#e5e9f0] text-center"
               />
             </label>
 
@@ -71,14 +71,15 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
 
         {(showBrush || activeTool === 'bucket') && (
           <label className="flex items-center gap-1.5 text-[#8c96a8]">
-            <span>Opacity</span>
+            <span className="hidden sm:inline">Opacity</span>
             <input
               type="range"
               min={16}
               max={255}
+              aria-label="Brush opacity"
               value={toolOptions.opacity}
               onChange={(e) => setOpt('opacity', Number(e.target.value))}
-              className="w-16 accent-[#f59e0b]"
+              className="w-14 sm:w-16 accent-[#f59e0b]"
             />
             <span className="font-mono tabular-nums text-[#e5e9f0] w-8 text-right">
               {Math.round((toolOptions.opacity / 255) * 100)}%
@@ -101,7 +102,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
               Pixel-Perfect
             </button>
 
-            <label className="flex items-center gap-1.5 text-[#8c96a8]">
+            <label className="flex items-center gap-1 text-[#8c96a8]">
               <span>Dither</span>
               <select
                 value={toolOptions.ditherPattern}
@@ -109,7 +110,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
                 className="bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 text-[#e5e9f0] text-[11px]"
               >
                 <option value="none">None</option>
-                <option value="checker2x2">Checker 2×2</option>
+                <option value="checker2x2">2×2</option>
                 <option value="bayer4x4">Bayer 4×4</option>
               </select>
             </label>
@@ -226,10 +227,24 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
         )}
       </div>
 
-      {/* Right side: Game-dev symmetry & seamless tiling modes */}
+      {/* Right side: Quick Effects, Symmetry, Seamless Tile, 3x3 Preview, Rulers & Canvas Background */}
       <div className="flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1 pr-2 border-r border-[#2d3444]">
-          <span className="text-[11px] text-[#8c96a8] mr-0.5">Symmetry</span>
+        <button
+          type="button"
+          onClick={() => {
+            store.setEffectsTab('outline');
+            store.setActiveModal('effects');
+          }}
+          title="Auto-Outline, Drop Shadow & Color Replace"
+          className="px-2 py-0.5 rounded border border-[#2d3444] bg-[#191c24] text-[#c3cad6] hover:border-[#f59e0b]/60 hover:text-[#fbbf24] text-[11px] flex items-center gap-1 transition-colors whitespace-nowrap"
+        >
+          <Sparkles className="w-3 h-3" />
+          <span>Effects</span>
+        </button>
+
+        <div className="w-px h-4 bg-[#2d3444]" />
+
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => setOpt('mirrorX', !toolOptions.mirrorX)}
@@ -260,21 +275,73 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
           </button>
         </div>
 
-        <label className="flex items-center gap-1.5 text-[11px] text-[#8c96a8]">
+        <label className="flex items-center gap-1 text-[11px] text-[#8c96a8]">
           <Grid className="w-3.5 h-3.5" />
-          <span>Tile</span>
           <select
             aria-label="Seamless tile wrap mode"
             value={toolOptions.tileMode}
             onChange={(e) => setOpt('tileMode', e.target.value as TileMode)}
-            className="bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 text-[#e5e9f0] text-[11px]"
+            className="bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 text-[#e5e9f0] text-[11px]"
           >
-            <option value="none">Off</option>
+            <option value="none">Wrap Off</option>
             <option value="x">Wrap X</option>
             <option value="y">Wrap Y</option>
             <option value="xy">Wrap XY</option>
           </select>
         </label>
+
+        <button
+          type="button"
+          onClick={() => setView((v) => ({ ...v, tilePreview3x3: !v.tilePreview3x3 }))}
+          aria-pressed={view.tilePreview3x3}
+          aria-label="Toggle 3x3 tile preview"
+          title="Live 3×3 Seamless Tile Preview"
+          className={`p-1 rounded border transition-colors ${
+            view.tilePreview3x3
+              ? 'border-[#f59e0b]/70 bg-[#f59e0b]/15 text-[#fbbf24]'
+              : 'border-transparent text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setView((v) => ({ ...v, showRulers: !v.showRulers }))}
+          aria-pressed={view.showRulers}
+          aria-label="Toggle pixel rulers"
+          title="Toggle Pixel Rulers"
+          className={`p-1 rounded border transition-colors ${
+            view.showRulers
+              ? 'border-[#f59e0b]/70 bg-[#f59e0b]/15 text-[#fbbf24]'
+              : 'border-transparent text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]'
+          }`}
+        >
+          <Ruler className="w-3.5 h-3.5" />
+        </button>
+
+        <label className="flex items-center gap-1 text-[11px] text-[#8c96a8]">
+          <select
+            aria-label="Canvas transparency background"
+            value={view.canvasBgMode}
+            onChange={(e) => setView((v) => ({ ...v, canvasBgMode: e.target.value as CanvasBgMode }))}
+            className="bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 text-[#e5e9f0] text-[11px]"
+          >
+            <option value="dark">Dark BG</option>
+            <option value="light">Light BG</option>
+            <option value="gray">Gray BG</option>
+            <option value="solid">Solid BG</option>
+          </select>
+        </label>
+        {view.canvasBgMode === 'solid' && (
+          <input
+            type="color"
+            aria-label="Solid canvas background color"
+            value={view.canvasBgColor}
+            onChange={(e) => setView((v) => ({ ...v, canvasBgColor: e.target.value }))}
+            className="w-6 h-5 bg-transparent border border-[#2d3444] rounded cursor-pointer"
+          />
+        )}
       </div>
     </div>
   );

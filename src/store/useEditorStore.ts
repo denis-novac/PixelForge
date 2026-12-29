@@ -11,12 +11,21 @@ import {
   mergeBuffers,
   resizeBuffer,
   rotateBuffer90,
+  translateBuffer,
 } from '../engine/compositor';
+import {
+  applyDropShadow,
+  applyOutline,
+  extractUsedColors,
+  replaceColorGlobal,
+} from '../engine/effects';
 import { createStarterProject } from '../engine/starterSprite';
+import { STARTER_TEMPLATES } from '../engine/templates';
 import {
   celKey,
   type AnimationTag,
   type BackgroundChoice,
+  type EffectsTab,
   type HistoryEntry,
   type Layer,
   type LegalTab,
@@ -25,12 +34,13 @@ import {
   type PlaybackMode,
   type Project,
   type RecentProjectSummary,
+  type ReferenceOverlay,
   type SelectionMask,
   type ToolId,
   type ToolOptions,
   type ViewSettings,
 } from '../types/pixel';
-import { hexToRgba, normalizeHex } from '../utils/color';
+import { hexToRgba, normalizeHex, parseGplPalette, parseHexPalette } from '../utils/color';
 import {
   BUILTIN_PALETTES,
   DEFAULT_TOOL_OPTIONS,
@@ -40,9 +50,12 @@ import {
   MAX_HISTORY_STEPS,
   MAX_LAYERS,
   MAX_PALETTE_COLORS,
+  MAX_PALETTE_FILE_BYTES,
+  MAX_PROJECT_FILE_BYTES,
   TAG_COLORS,
 } from '../utils/constants';
 import { createId, sanitizeLabel } from '../utils/sanitize';
+import { validateImageDimensions, validateImageFile, validateProjectJsonText } from '../utils/validation';
 import {
   clearAllLocalData,
   deleteProjectFromDb,
@@ -94,6 +107,7 @@ export interface ToastMessage {
   id: number;
   text: string;
   tone: 'info' | 'success' | 'error';
+  canUndo?: boolean;
 }
 
 export function useEditorStore() {
@@ -110,15 +124,18 @@ export function useEditorStore() {
   const [secondaryColor, setSecondaryColor] = useState<string>('transparent');
   const [selection, setSelection] = useState<SelectionMask | null>(null);
   const [clipboard, setClipboard] = useState<PixelClipboard | null>(null);
+  const [referenceOverlay, setReferenceOverlay] = useState<ReferenceOverlay | null>(null);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackMode, setPlaybackMode] = useState<PlaybackMode>('loop');
+  const [activeTagLoopId, setActiveTagLoopId] = useState<string | null>(null);
   const pingPongDirRef = useRef<1 | -1>(1);
 
   const [dirty, setDirty] = useState<boolean>(false);
   const [autoSaveState, setAutoSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [recentProjects, setRecentProjects] = useState<RecentProjectSummary[]>([]);
   const [activeModal, setActiveModal] = useState<ModalId>(null);
+  const [effectsTab, setEffectsTab] = useState<EffectsTab>('outline');
   const [legalTab, setLegalTab] = useState<LegalTab>('terms');
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [canvasRevision, setCanvasRevision] = useState<number>(0);
@@ -126,25 +143,36 @@ export function useEditorStore() {
   const fileHandleRef = useRef<FileSystemFileHandle | null>(null);
   const undoStackRef = useRef<HistoryEntry[]>([]);
   const redoStackRef = useRef<HistoryEntry[]>([]);
-  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
+  const [historyMeta, setHistoryMeta] = useState<{
+    canUndo: boolean;
+    canRedo: boolean;
+    undoLabel: string | null;
+    redoLabel: string | null;
+    undoLabels: string[];
+  }>({ canUndo: false, canRedo: false, undoLabel: null, redoLabel: null, undoLabels: [] });
   const toastTimerRef = useRef<number | null>(null);
   const hydratedRef = useRef(false);
 
-  const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+  const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info', canUndo = false) => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    setToast({ id: Date.now(), text, tone });
+    setToast({ id: Date.now(), text, tone, canUndo });
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 3200);
+    }, canUndo ? 4800 : 3200);
   }, []);
 
   const syncHistoryMeta = useCallback(() => {
+    const undo = undoStackRef.current;
+    const redo = redoStackRef.current;
     setHistoryMeta({
-      canUndo: undoStackRef.current.length > 0,
-      canRedo: redoStackRef.current.length > 0,
+      canUndo: undo.length > 0,
+      canRedo: redo.length > 0,
+      undoLabel: undo.length > 0 ? undo[undo.length - 1].label : null,
+      redoLabel: redo.length > 0 ? redo[redo.length - 1].label : null,
+      undoLabels: undo.slice(-15).reverse().map((e) => e.label),
     });
   }, []);
 
@@ -187,7 +215,6 @@ export function useEditorStore() {
         }
       }
       hydratedRef.current = true;
-      // Save initial starter project silently so it appears in Recents.
       const starter = projectRef.current;
       await saveProjectToDb(starter, generateThumbnail(starter));
       const updatedRecent = await listRecentProjects();
@@ -197,6 +224,13 @@ export function useEditorStore() {
       cancelled = true;
     };
   }, []);
+
+  // Clear tag loop if referenced tag was deleted.
+  useEffect(() => {
+    if (activeTagLoopId && !project.tags.some((t) => t.id === activeTagLoopId)) {
+      setActiveTagLoopId(null);
+    }
+  }, [activeTagLoopId, project.tags]);
 
   // Debounced IndexedDB auto-save whenever project mutates.
   useEffect(() => {
@@ -217,12 +251,29 @@ export function useEditorStore() {
     return () => window.clearTimeout(timer);
   }, [canvasRevision, dirty, showToast]);
 
-  // Animation playback loop using exact per-frame durations.
+  // Resolve playback frame range (full timeline or active tag loop).
+  const getPlaybackBounds = useCallback(() => {
+    const frames = projectRef.current.frames;
+    if (activeTagLoopId) {
+      const tag = projectRef.current.tags.find((t) => t.id === activeTagLoopId);
+      if (tag) {
+        const from = Math.max(0, Math.min(frames.length - 1, tag.from));
+        const to = Math.max(from, Math.min(frames.length - 1, tag.to));
+        return { from, to };
+      }
+    }
+    return { from: 0, to: Math.max(0, frames.length - 1) };
+  }, [activeTagLoopId]);
+
+  // Animation playback loop using exact per-frame durations and optional tag scope.
   useEffect(() => {
-    if (!isPlaying || project.frames.length <= 1) return;
+    if (!isPlaying) return;
+    const { from, to } = getPlaybackBounds();
+    if (to <= from) return;
+
     const currentIdx = Math.max(
-      0,
-      project.frames.findIndex((f) => f.id === activeFrameId),
+      from,
+      Math.min(to, project.frames.findIndex((f) => f.id === activeFrameId)),
     );
     const delay = Math.max(20, project.frames[currentIdx]?.durationMs ?? 150);
 
@@ -232,47 +283,59 @@ export function useEditorStore() {
       let nextIdx = currentIdx;
       if (playbackMode === 'pingpong') {
         nextIdx = currentIdx + pingPongDirRef.current;
-        if (nextIdx >= frames.length) {
+        if (nextIdx > to) {
           pingPongDirRef.current = -1;
-          nextIdx = Math.max(0, frames.length - 2);
-        } else if (nextIdx < 0) {
+          nextIdx = Math.max(from, to - 1);
+        } else if (nextIdx < from) {
           pingPongDirRef.current = 1;
-          nextIdx = Math.min(frames.length - 1, 1);
+          nextIdx = Math.min(to, from + 1);
         }
       } else {
-        nextIdx = (currentIdx + 1) % frames.length;
+        nextIdx = currentIdx + 1 > to ? from : currentIdx + 1;
       }
-      setActiveFrameId(frames[nextIdx].id);
+      if (frames[nextIdx]) setActiveFrameId(frames[nextIdx].id);
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [isPlaying, activeFrameId, project.frames, playbackMode]);
+  }, [isPlaying, activeFrameId, project.frames, playbackMode, getPlaybackBounds]);
 
   const activeLayerIndex = project.layers.findIndex((l) => l.id === activeLayerId);
   const activeFrameIndex = project.frames.findIndex((f) => f.id === activeFrameId);
   const activeLayer = project.layers[activeLayerIndex] ?? project.layers[0];
   const activeFrame = project.frames[activeFrameIndex] ?? project.frames[0];
 
-  /** Commits a completed pixel edit to the active (or specified) cel with undo diff. */
+  /** Commits a completed pixel edit to the active (or all frames if layer is linked) with undo diff. */
   const commitCelEdit = useCallback(
     (label: string, layerId: string, frameId: string, before: Uint8ClampedArray | null, after: Uint8ClampedArray) => {
-      const key = celKey(layerId, frameId);
-      const next = { ...projectRef.current };
-      next.cels = { ...next.cels, [key]: after };
-      next.updatedAt = Date.now();
+      const current = projectRef.current;
+      const layer = current.layers.find((l) => l.id === layerId);
+      const next = { ...current, cels: { ...current.cels }, updatedAt: Date.now() };
+      const celDiffs: NonNullable<HistoryEntry['celDiffs']> = [];
+
+      if (layer?.linked) {
+        for (const f of current.frames) {
+          const key = celKey(layerId, f.id);
+          const prev = current.cels[key];
+          next.cels[key] = new Uint8ClampedArray(after);
+          celDiffs.push({
+            key,
+            before: prev ? new Uint8ClampedArray(prev) : null,
+            after: new Uint8ClampedArray(after),
+          });
+        }
+      } else {
+        const key = celKey(layerId, frameId);
+        next.cels[key] = after;
+        celDiffs.push({
+          key,
+          before: before ? new Uint8ClampedArray(before) : null,
+          after: new Uint8ClampedArray(after),
+        });
+      }
+
       projectRef.current = next;
       setProject(next);
-      pushHistory({
-        label,
-        kind: 'cels',
-        celDiffs: [
-          {
-            key,
-            before: before ? new Uint8ClampedArray(before) : null,
-            after: new Uint8ClampedArray(after),
-          },
-        ],
-      });
+      pushHistory({ label, kind: 'cels', celDiffs });
       bumpRevision();
     },
     [pushHistory, bumpRevision],
@@ -368,6 +431,16 @@ export function useEditorStore() {
     }
   }, [syncHistoryMeta, bumpRevision]);
 
+  const jumpUndo = useCallback(
+    (stepsBack: number) => {
+      for (let i = 0; i < stepsBack; i++) {
+        if (undoStackRef.current.length === 0) break;
+        undo();
+      }
+    },
+    [undo],
+  );
+
   // Project lifecycle
   const replaceProject = useCallback(
     (next: Project, clearHandle = true) => {
@@ -376,6 +449,7 @@ export function useEditorStore() {
       redoStackRef.current = [];
       syncHistoryMeta();
       setIsPlaying(false);
+      setActiveTagLoopId(null);
       setSelection(null);
       projectRef.current = next;
       setProject(next);
@@ -383,8 +457,7 @@ export function useEditorStore() {
       setActiveFrameId(next.frames[0].id);
       setDirty(false);
       setCanvasRevision((r) => r + 1);
-      // Adjust initial zoom nicely for the canvas size.
-      const suggestedZoom = Math.max(2, Math.min(20, Math.floor(420 / Math.max(next.width, next.height))));
+      const suggestedZoom = Math.max(2, Math.min(24, Math.floor(420 / Math.max(next.width, next.height))));
       setView((v) => ({ ...v, zoom: suggestedZoom, panX: 0, panY: 0 }));
     },
     [syncHistoryMeta],
@@ -422,18 +495,29 @@ export function useEditorStore() {
     [replaceProject, showToast],
   );
 
-  const renameProject = useCallback(
-    (rawName: string) => {
-      const clean = sanitizeLabel(rawName, 'Untitled Sprite');
-      setProject((p) => {
-        const next = { ...p, name: clean, updatedAt: Date.now() };
-        projectRef.current = next;
-        return next;
-      });
+  const loadTemplate = useCallback(
+    (templateId: string) => {
+      const tpl = STARTER_TEMPLATES.find((t) => t.id === templateId);
+      if (!tpl) return;
+      const fresh = tpl.build();
+      replaceProject(fresh, true);
       setDirty(true);
+      setView((v) => ({ ...v, tilePreview3x3: templateId === 'mossy-tile' }));
+      setActiveModal(null);
+      showToast(`Loaded template "${tpl.name}"`, 'success');
     },
-    [],
+    [replaceProject, showToast],
   );
+
+  const renameProject = useCallback((rawName: string) => {
+    const clean = sanitizeLabel(rawName, 'Untitled Sprite');
+    setProject((p) => {
+      const next = { ...p, name: clean, updatedAt: Date.now() };
+      projectRef.current = next;
+      return next;
+    });
+    setDirty(true);
+  }, []);
 
   const saveLocalFile = useCallback(
     async (saveAs = false) => {
@@ -543,6 +627,133 @@ export function useEditorStore() {
     [activeFrameId, commitStructural, replaceProject, showToast],
   );
 
+  // Reference image overlay (strictly non-exported visual guide)
+  const loadReferenceImage = useCallback(async () => {
+    const res = await pickAndDecodeImageFile();
+    if (!res.ok) {
+      if (!res.cancelled) showToast(res.error, 'error');
+      return;
+    }
+    const c = bufferToCanvas(res.pixels, res.width, res.height);
+    const dataUrl = c.toDataURL('image/png');
+    setReferenceOverlay({
+      dataUrl,
+      name: sanitizeLabel(res.name, 'Reference'),
+      width: res.width,
+      height: res.height,
+      visible: true,
+      opacity: 35,
+    });
+    showToast(`Loaded reference "${res.name}" (non-exported)`, 'success');
+  }, [showToast]);
+
+  // Unified drag-and-drop file handler for canvas viewport
+  const handleDroppedFile = useCallback(
+    async (file: File) => {
+      const lower = file.name.toLowerCase();
+
+      if (lower.endsWith('.json')) {
+        if (file.size > MAX_PROJECT_FILE_BYTES) {
+          showToast('Project file exceeds the 20 MB limit.', 'error');
+          return;
+        }
+        try {
+          const text = await file.text();
+          const parsed = validateProjectJsonText(text);
+          if (!parsed.ok) {
+            showToast(parsed.error, 'error');
+            return;
+          }
+          replaceProject(parsed.data, true);
+          setDirty(true);
+          showToast(`Opened "${parsed.data.name}"`, 'success');
+        } catch {
+          showToast('Could not read dropped project file.', 'error');
+        }
+        return;
+      }
+
+      if (lower.endsWith('.hex') || lower.endsWith('.gpl')) {
+        if (file.size === 0 || file.size > MAX_PALETTE_FILE_BYTES) {
+          showToast('Palette file must be non-empty and under 2 MB.', 'error');
+          return;
+        }
+        try {
+          const text = await file.text();
+          const colors =
+            lower.endsWith('.gpl') || text.startsWith('GIMP Palette')
+              ? parseGplPalette(text, MAX_PALETTE_COLORS)
+              : parseHexPalette(text, MAX_PALETTE_COLORS);
+          if (colors.length === 0) {
+            showToast('No valid colors found in dropped palette.', 'error');
+            return;
+          }
+          setProject((p) => {
+            const next = { ...p, palette: colors, updatedAt: Date.now() };
+            projectRef.current = next;
+            return next;
+          });
+          bumpRevision();
+          showToast(`Imported ${colors.length} palette colors`, 'success');
+        } catch {
+          showToast('Failed to read dropped palette.', 'error');
+        }
+        return;
+      }
+
+      const validImg = validateImageFile(file);
+      if (!validImg.ok) {
+        showToast('Drop a .pxproj.json project, PNG/JPG/WebP image, or .hex/.gpl palette.', 'error');
+        return;
+      }
+
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise<HTMLImageElement>((res, rej) => {
+          const el = new Image();
+          el.onload = () => res(el);
+          el.onerror = () => rej(new Error('Invalid image.'));
+          el.src = url;
+        });
+        const dims = validateImageDimensions(img.naturalWidth, img.naturalHeight);
+        if (!dims.ok) {
+          showToast(dims.error, 'error');
+          return;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = dims.data.w;
+        canvas.height = dims.data.h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, 0, 0);
+        const data = new Uint8ClampedArray(ctx.getImageData(0, 0, dims.data.w, dims.data.h).data);
+        const p = projectRef.current;
+        if (p.layers.length < MAX_LAYERS) {
+          const fit = resizeBuffer(data, dims.data.w, dims.data.h, p.width, p.height, 'center', false);
+          const layerId = createId('layer');
+          commitStructural('Drop Image Layer', (draft) => {
+            draft.layers.push({
+              id: layerId,
+              name: sanitizeLabel(file.name.replace(/\.[^.]+$/, ''), 'Dropped Image'),
+              visible: true,
+              locked: false,
+              opacity: 255,
+            });
+            draft.cels[celKey(layerId, activeFrameId)] = fit;
+            return { activeLayerId: layerId };
+          });
+          showToast('Image added as new layer', 'success');
+        }
+      } catch {
+        showToast('Could not decode dropped image.', 'error');
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+    [activeFrameId, bumpRevision, commitStructural, replaceProject, showToast],
+  );
+
   // Layer operations
   const addLayer = useCallback(() => {
     if (projectRef.current.layers.length >= MAX_LAYERS) {
@@ -591,6 +802,7 @@ export function useEditorStore() {
         showToast('A sprite must have at least one layer.', 'error');
         return;
       }
+      const targetName = projectRef.current.layers.find((l) => l.id === layerId)?.name ?? 'Layer';
       commitStructural('Delete Layer', (draft) => {
         const idx = draft.layers.findIndex((l) => l.id === layerId);
         if (idx === -1) return;
@@ -601,6 +813,7 @@ export function useEditorStore() {
         const fallback = draft.layers[Math.max(0, idx - 1)].id;
         return { activeLayerId: fallback };
       });
+      showToast(`Deleted "${targetName}"`, 'info', true);
     },
     [commitStructural, showToast],
   );
@@ -617,6 +830,52 @@ export function useEditorStore() {
       });
     },
     [commitStructural],
+  );
+
+  const reorderLayer = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      commitStructural('Reorder Layer', (draft) => {
+        const fromIdx = draft.layers.findIndex((l) => l.id === fromId);
+        const toIdx = draft.layers.findIndex((l) => l.id === toId);
+        if (fromIdx === -1 || toIdx === -1) return;
+        const [item] = draft.layers.splice(fromIdx, 1);
+        draft.layers.splice(toIdx, 0, item);
+      });
+    },
+    [commitStructural],
+  );
+
+  const toggleLayerLinked = useCallback(
+    (layerId: string) => {
+      const current = projectRef.current;
+      const layer = current.layers.find((l) => l.id === layerId);
+      if (!layer) return;
+      const willLink = !layer.linked;
+      commitStructural(willLink ? 'Link Layer Cels' : 'Unlink Layer Cels', (draft) => {
+        const target = draft.layers.find((l) => l.id === layerId);
+        if (!target) return;
+        target.linked = willLink;
+        if (willLink) {
+          // Sync active frame's cel across all frames immediately.
+          const sourceBuf = draft.cels[celKey(layerId, activeFrameId)];
+          for (const f of draft.frames) {
+            if (sourceBuf) {
+              draft.cels[celKey(layerId, f.id)] = new Uint8ClampedArray(sourceBuf);
+            } else {
+              delete draft.cels[celKey(layerId, f.id)];
+            }
+          }
+        }
+      });
+      showToast(
+        willLink
+          ? `Linked "${layer.name}" across all frames`
+          : `Unlinked "${layer.name}" cels`,
+        'info',
+      );
+    },
+    [activeFrameId, commitStructural, showToast],
   );
 
   const mergeLayerDown = useCallback(
@@ -652,7 +911,7 @@ export function useEditorStore() {
   );
 
   const updateLayer = useCallback(
-    (layerId: string, patch: Partial<Pick<Layer, 'name' | 'visible' | 'locked' | 'opacity'>>) => {
+    (layerId: string, patch: Partial<Pick<Layer, 'name' | 'visible' | 'locked' | 'opacity' | 'linked'>>) => {
       setProject((p) => {
         const layers = p.layers.map((l) =>
           l.id === layerId
@@ -684,13 +943,14 @@ export function useEditorStore() {
         const idx = Math.max(0, draft.frames.findIndex((f) => f.id === activeFrameId));
         const srcFrame = draft.frames[idx];
         draft.frames.splice(idx + 1, 0, { id: newId, durationMs: srcFrame?.durationMs ?? 120 });
-        if (duplicate && srcFrame) {
+        if (srcFrame) {
           for (const l of draft.layers) {
-            const buf = draft.cels[celKey(l.id, srcFrame.id)];
-            if (buf) draft.cels[celKey(l.id, newId)] = new Uint8ClampedArray(buf);
+            if (duplicate || l.linked) {
+              const buf = draft.cels[celKey(l.id, srcFrame.id)];
+              if (buf) draft.cels[celKey(l.id, newId)] = new Uint8ClampedArray(buf);
+            }
           }
         }
-        // Extend tags that cover the insertion point cleanly.
         for (const t of draft.tags) {
           if (t.from > idx) t.from += 1;
           if (t.to >= idx) t.to += 1;
@@ -714,7 +974,6 @@ export function useEditorStore() {
         for (const l of draft.layers) {
           delete draft.cels[celKey(l.id, frameId)];
         }
-        // Adjust tags
         draft.tags = draft.tags
           .map((t) => {
             let from = t.from;
@@ -731,8 +990,23 @@ export function useEditorStore() {
         const fallback = draft.frames[Math.max(0, idx - 1)].id;
         return { activeFrameId: fallback };
       });
+      showToast('Frame deleted', 'info', true);
     },
     [commitStructural, showToast],
+  );
+
+  const reorderFrame = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      commitStructural('Reorder Frame', (draft) => {
+        const fromIdx = draft.frames.findIndex((f) => f.id === fromId);
+        const toIdx = draft.frames.findIndex((f) => f.id === toId);
+        if (fromIdx === -1 || toIdx === -1) return;
+        const [item] = draft.frames.splice(fromIdx, 1);
+        draft.frames.splice(toIdx, 0, item);
+      });
+    },
+    [commitStructural],
   );
 
   const moveFrame = useCallback(
@@ -763,6 +1037,21 @@ export function useEditorStore() {
     [bumpRevision],
   );
 
+  const setMultipleFrameDurations = useCallback(
+    (frameIds: string[], durationMs: number) => {
+      const idSet = new Set(frameIds);
+      const clamped = Math.max(10, Math.min(60000, Math.round(durationMs)));
+      setProject((p) => {
+        const frames = p.frames.map((f) => (idSet.has(f.id) ? { ...f, durationMs: clamped } : f));
+        const next = { ...p, frames, updatedAt: Date.now() };
+        projectRef.current = next;
+        return next;
+      });
+      bumpRevision();
+    },
+    [bumpRevision],
+  );
+
   // Tags
   const addTag = useCallback(
     (name: string, from: number, to: number, color?: string) => {
@@ -784,11 +1073,174 @@ export function useEditorStore() {
 
   const deleteTag = useCallback(
     (tagId: string) => {
+      if (activeTagLoopId === tagId) setActiveTagLoopId(null);
       commitStructural('Delete Tag', (draft) => {
         draft.tags = draft.tags.filter((t) => t.id !== tagId);
       });
     },
-    [commitStructural],
+    [activeTagLoopId, commitStructural],
+  );
+
+  // Effects
+  const runOutlineEffect = useCallback(
+    (hexColor: string, connectivity: 4 | 8, allFrames = false) => {
+      const p = projectRef.current;
+      const layer = p.layers.find((l) => l.id === activeLayerId);
+      if (!layer || layer.locked) {
+        showToast('Active layer is locked.', 'error');
+        return;
+      }
+      const rgba = hexToRgba(hexColor, 255);
+      if (allFrames) {
+        commitStructural('Auto-Outline', (draft) => {
+          for (const f of draft.frames) {
+            const key = celKey(activeLayerId, f.id);
+            const buf = draft.cels[key];
+            if (!buf) continue;
+            draft.cels[key] = applyOutline(buf, draft.width, draft.height, rgba, connectivity, null);
+          }
+        });
+      } else {
+        const before = p.cels[celKey(activeLayerId, activeFrameId)];
+        if (!before) {
+          showToast('Active cel is empty.', 'info');
+          return;
+        }
+        const after = applyOutline(before, p.width, p.height, rgba, connectivity, selection);
+        commitCelEdit('Auto-Outline', activeLayerId, activeFrameId, before, after);
+      }
+      showToast(`Applied ${connectivity}-way outline`, 'success', true);
+    },
+    [activeLayerId, activeFrameId, selection, commitCelEdit, commitStructural, showToast],
+  );
+
+  const runDropShadowEffect = useCallback(
+    (hexColor: string, offsetX: number, offsetY: number, opacityPct: number, allFrames = false) => {
+      const p = projectRef.current;
+      const layer = p.layers.find((l) => l.id === activeLayerId);
+      if (!layer || layer.locked) {
+        showToast('Active layer is locked.', 'error');
+        return;
+      }
+      const alpha = Math.max(10, Math.min(255, Math.round((opacityPct / 100) * 255)));
+      const rgba = hexToRgba(hexColor, alpha);
+      if (allFrames) {
+        commitStructural('Drop Shadow', (draft) => {
+          for (const f of draft.frames) {
+            const key = celKey(activeLayerId, f.id);
+            const buf = draft.cels[key];
+            if (!buf) continue;
+            draft.cels[key] = applyDropShadow(buf, draft.width, draft.height, rgba, offsetX, offsetY);
+          }
+        });
+      } else {
+        const before = p.cels[celKey(activeLayerId, activeFrameId)];
+        if (!before) {
+          showToast('Active cel is empty.', 'info');
+          return;
+        }
+        const after = applyDropShadow(before, p.width, p.height, rgba, offsetX, offsetY);
+        commitCelEdit('Drop Shadow', activeLayerId, activeFrameId, before, after);
+      }
+      showToast('Applied drop shadow', 'success', true);
+    },
+    [activeLayerId, activeFrameId, commitCelEdit, commitStructural, showToast],
+  );
+
+  const runGlobalColorReplace = useCallback(
+    (fromHex: string, toHex: string, tolerance: number, scope: 'cel' | 'layer' | 'sprite') => {
+      const p = projectRef.current;
+      const target = hexToRgba(fromHex, 255);
+      const replacement = toHex === 'transparent' ? { r: 0, g: 0, b: 0, a: 0 } : hexToRgba(toHex, 255);
+      let totalReplaced = 0;
+
+      if (scope === 'cel') {
+        const layer = p.layers.find((l) => l.id === activeLayerId);
+        if (!layer || layer.locked) {
+          showToast('Active layer is locked.', 'error');
+          return;
+        }
+        const before = p.cels[celKey(activeLayerId, activeFrameId)];
+        if (!before) {
+          showToast('Active cel is empty.', 'info');
+          return;
+        }
+        const res = replaceColorGlobal(before, target, replacement, tolerance);
+        totalReplaced = res.replacedCount;
+        if (totalReplaced > 0) {
+          commitCelEdit('Replace Color', activeLayerId, activeFrameId, before, res.buffer);
+        }
+      } else {
+        commitStructural('Replace Color', (draft) => {
+          for (const l of draft.layers) {
+            if (scope === 'layer' && l.id !== activeLayerId) continue;
+            if (l.locked) continue;
+            for (const f of draft.frames) {
+              const key = celKey(l.id, f.id);
+              const buf = draft.cels[key];
+              if (!buf) continue;
+              const res = replaceColorGlobal(buf, target, replacement, tolerance);
+              if (res.replacedCount > 0) {
+                draft.cels[key] = res.buffer;
+                totalReplaced += res.replacedCount;
+              }
+            }
+          }
+        });
+      }
+
+      if (totalReplaced > 0) {
+        showToast(`Replaced ${totalReplaced} pixel${totalReplaced === 1 ? '' : 's'}`, 'success', true);
+      } else {
+        showToast('No matching pixels found.', 'info');
+      }
+    },
+    [activeLayerId, activeFrameId, commitCelEdit, commitStructural, showToast],
+  );
+
+  const extractPaletteFromSprite = useCallback(() => {
+    const colors = extractUsedColors(projectRef.current, MAX_PALETTE_COLORS);
+    if (colors.length === 0) {
+      showToast('Sprite has no opaque pixels yet.', 'info');
+      return;
+    }
+    setProject((p) => {
+      const next = { ...p, palette: colors, updatedAt: Date.now() };
+      projectRef.current = next;
+      return next;
+    });
+    bumpRevision();
+    showToast(`Extracted ${colors.length} colors from sprite`, 'success');
+  }, [bumpRevision, showToast]);
+
+  // Nudge active layer or selection by integer (dx, dy)
+  const nudgeActive = useCallback(
+    (dx: number, dy: number) => {
+      const p = projectRef.current;
+      const layer = p.layers.find((l) => l.id === activeLayerId);
+      if (!layer || layer.locked) return;
+      const before = p.cels[celKey(activeLayerId, activeFrameId)];
+      if (!before) return;
+      const after = translateBuffer(before, p.width, p.height, dx, dy, selection);
+      commitCelEdit('Nudge', activeLayerId, activeFrameId, before, after);
+
+      if (selection) {
+        const newMask = new Uint8Array(p.width * p.height);
+        for (let y = 0; y < p.height; y++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= p.height) continue;
+          for (let x = 0; x < p.width; x++) {
+            if (!selection.mask[y * p.width + x]) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= p.width) continue;
+            newMask[ny * p.width + nx] = 1;
+          }
+        }
+        const bounds = computeMaskBounds(newMask, p.width, p.height);
+        setSelection(bounds ? { width: p.width, height: p.height, mask: newMask, bounds } : null);
+      }
+    },
+    [activeLayerId, activeFrameId, selection, commitCelEdit],
   );
 
   // Selection & Clipboard operations
@@ -841,7 +1293,7 @@ export function useEditorStore() {
           }
         }
         commitCelEdit('Cut Selection', activeLayerId, activeFrameId, buf, after);
-        showToast('Cut to clipboard', 'info');
+        showToast('Cut to clipboard', 'info', true);
       } else {
         showToast('Copied to clipboard', 'info');
       }
@@ -914,7 +1366,8 @@ export function useEditorStore() {
       after.fill(0);
     }
     commitCelEdit('Clear Pixels', activeLayerId, activeFrameId, before, after);
-  }, [activeLayerId, activeFrameId, selection, commitCelEdit]);
+    showToast('Cleared pixels', 'info', true);
+  }, [activeLayerId, activeFrameId, selection, commitCelEdit, showToast]);
 
   // Transforms
   const flipSpriteOrLayer = useCallback(
@@ -1000,6 +1453,23 @@ export function useEditorStore() {
         if (index < 0 || index >= p.palette.length) return p;
         const palette = [...p.palette];
         palette[index] = norm;
+        const next = { ...p, palette, updatedAt: Date.now() };
+        projectRef.current = next;
+        return next;
+      });
+      bumpRevision();
+    },
+    [bumpRevision],
+  );
+
+  const reorderPaletteColor = useCallback(
+    (fromIdx: number, toIdx: number) => {
+      if (fromIdx === toIdx) return;
+      setProject((p) => {
+        if (fromIdx < 0 || fromIdx >= p.palette.length || toIdx < 0 || toIdx >= p.palette.length) return p;
+        const palette = [...p.palette];
+        const [item] = palette.splice(fromIdx, 1);
+        palette.splice(toIdx, 0, item);
         const next = { ...p, palette, updatedAt: Date.now() };
         projectRef.current = next;
         return next;
@@ -1101,15 +1571,22 @@ export function useEditorStore() {
     selection,
     setSelection,
     clipboard,
+    referenceOverlay,
+    setReferenceOverlay,
+    loadReferenceImage,
     isPlaying,
     setIsPlaying,
     playbackMode,
     setPlaybackMode,
+    activeTagLoopId,
+    setActiveTagLoopId,
     dirty,
     autoSaveState,
     recentProjects,
     activeModal,
     setActiveModal,
+    effectsTab,
+    setEffectsTab,
     legalTab,
     setLegalTab,
     toast,
@@ -1117,28 +1594,43 @@ export function useEditorStore() {
     canvasRevision,
     canUndo: historyMeta.canUndo,
     canRedo: historyMeta.canRedo,
+    undoLabel: historyMeta.undoLabel,
+    redoLabel: historyMeta.redoLabel,
+    undoLabels: historyMeta.undoLabels,
     undo,
     redo,
+    jumpUndo,
     commitCelEdit,
     createNewSprite,
+    loadTemplate,
     renameProject,
     saveLocalFile,
     openLocalFile,
     openRecentProject,
     deleteRecentProject,
     importImage,
+    handleDroppedFile,
     addLayer,
     duplicateLayer,
     deleteLayer,
     moveLayer,
+    reorderLayer,
+    toggleLayerLinked,
     mergeLayerDown,
     updateLayer,
     addFrame,
     deleteFrame,
     moveFrame,
+    reorderFrame,
     setFrameDuration,
+    setMultipleFrameDurations,
     addTag,
     deleteTag,
+    runOutlineEffect,
+    runDropShadowEffect,
+    runGlobalColorReplace,
+    extractPaletteFromSprite,
+    nudgeActive,
     clearSelection,
     selectAll,
     copySelection,
@@ -1149,6 +1641,7 @@ export function useEditorStore() {
     resizeSprite,
     addPaletteColor,
     updatePaletteColor,
+    reorderPaletteColor,
     removePaletteColor,
     loadPalettePreset,
     importPaletteFile,

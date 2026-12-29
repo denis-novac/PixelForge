@@ -3,6 +3,7 @@ import { Palette } from 'lucide-react';
 import { CanvasViewport, type CanvasViewportHandle } from './components/CanvasViewport';
 import { ColorPanel } from './components/ColorPanel';
 import { Header } from './components/Header';
+import { EffectsModal } from './components/modals/EffectsModal';
 import { ExportModal } from './components/modals/ExportModal';
 import { LegalModal } from './components/modals/LegalModal';
 import { NewSpriteModal } from './components/modals/NewSpriteModal';
@@ -34,6 +35,7 @@ export default function App() {
   const canvasRef = useRef<CanvasViewportHandle>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
+  const rightResizeRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
     const isInputTarget = (target: EventTarget | null) => {
@@ -103,6 +105,33 @@ export default function App() {
         const p = store.primaryColor;
         store.setPrimaryColor(store.secondaryColor);
         store.setSecondaryColor(p);
+      } else if (e.key === '[') {
+        store.setToolOptions((o) => ({ ...o, brushSize: Math.max(1, o.brushSize - 1) }));
+      } else if (e.key === ']') {
+        store.setToolOptions((o) => ({ ...o, brushSize: Math.min(16, o.brushSize + 1) }));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        store.nudgeActive(-1, 0);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        store.nudgeActive(1, 0);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        store.nudgeActive(0, -1);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        store.nudgeActive(0, 1);
+      } else if (e.key === ',') {
+        const frames = store.project.frames;
+        const prev = (store.activeFrameIndex - 1 + frames.length) % frames.length;
+        if (frames[prev]) store.setActiveFrameId(frames[prev].id);
+      } else if (e.key === '.') {
+        const frames = store.project.frames;
+        const next = (store.activeFrameIndex + 1) % frames.length;
+        if (frames[next]) store.setActiveFrameId(frames[next].id);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        store.setIsPlaying((v) => !v);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         store.deleteSelectionPixels();
       } else if (e.key === '0') {
@@ -137,6 +166,23 @@ export default function App() {
     };
   }, [store]);
 
+  // Right dock width resize handlers
+  const handleRightResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    rightResizeRef.current = { startX: e.clientX, startW: store.view.rightPanelWidth };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleRightResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!rightResizeRef.current) return;
+    const dx = rightResizeRef.current.startX - e.clientX;
+    const nextW = Math.max(236, Math.min(360, Math.round(rightResizeRef.current.startW + dx)));
+    store.setView((v) => ({ ...v, rightPanelWidth: nextW }));
+  };
+
+  const handleRightResizeEnd = () => {
+    rightResizeRef.current = null;
+  };
+
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#111318] text-[#e5e9f0]">
       <Header store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
@@ -148,10 +194,23 @@ export default function App() {
 
         <CanvasViewport ref={canvasRef} store={store} spaceHeld={spaceHeld} />
 
+        {/* Resizable Vertical Splitter (Desktop) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize color and preview panel"
+          onPointerDown={handleRightResizeStart}
+          onPointerMove={handleRightResizeMove}
+          onPointerUp={handleRightResizeEnd}
+          onPointerCancel={handleRightResizeEnd}
+          className="hidden lg:block w-1 shrink-0 cursor-ew-resize bg-[#2d3444] hover:bg-[#f59e0b]/70 transition-colors"
+        />
+
         {/* Right Dock (Desktop persistent, Mobile drawer toggle) */}
         <aside
           aria-label="Color, Palette and Live Preview"
-          className="hidden lg:flex w-[268px] shrink-0 bg-[#191c24] border-l border-[#2d3444] flex-col min-h-0"
+          style={{ width: store.view.rightPanelWidth }}
+          className="hidden lg:flex shrink-0 bg-[#191c24] flex-col min-h-0"
         >
           <ColorPanel store={store} />
           <PreviewWindow store={store} />
@@ -162,7 +221,7 @@ export default function App() {
           type="button"
           onClick={() => setMobilePaletteOpen((v) => !v)}
           aria-label="Toggle color and preview panel"
-          className="lg:hidden absolute top-2 right-2 z-30 p-2 rounded border border-[#2d3444] bg-[#191c24]/95 text-[#fbbf24] shadow-lg"
+          className="lg:hidden absolute top-7 right-2 z-30 p-2 rounded border border-[#2d3444] bg-[#191c24]/95 text-[#fbbf24] shadow-lg"
         >
           <Palette className="w-4 h-4" />
         </button>
@@ -182,15 +241,16 @@ export default function App() {
       {store.activeModal === 'new' && <NewSpriteModal store={store} />}
       {store.activeModal === 'export' && <ExportModal store={store} />}
       {store.activeModal === 'resize' && <ResizeModal store={store} />}
+      {store.activeModal === 'effects' && <EffectsModal store={store} />}
       {store.activeModal === 'legal' && <LegalModal store={store} />}
       {store.activeModal === 'shortcuts' && <ShortcutsModal store={store} />}
 
-      {/* Subtle Toast Notification */}
+      {/* Subtle Toast Notification with Optional Inline Undo */}
       {store.toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-10 right-4 z-50 px-3 py-1.5 rounded border shadow-lg text-[12px] font-medium ${
+          className={`fixed bottom-10 right-4 z-50 px-3 py-1.5 rounded border shadow-lg text-[12px] font-medium flex items-center gap-2.5 ${
             store.toast.tone === 'error'
               ? 'bg-[#2a181c] border-[#ef4444]/60 text-[#fecaca]'
               : store.toast.tone === 'success'
@@ -198,7 +258,16 @@ export default function App() {
                 : 'bg-[#212631] border-[#3a4256] text-[#e5e9f0]'
           }`}
         >
-          {store.toast.text}
+          <span>{store.toast.text}</span>
+          {store.toast.canUndo && (
+            <button
+              type="button"
+              onClick={() => store.undo()}
+              className="px-1.5 py-0.5 rounded bg-[#f59e0b]/20 hover:bg-[#f59e0b]/35 border border-[#f59e0b]/50 text-[#fbbf24] font-semibold text-[11px] transition-colors"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </div>

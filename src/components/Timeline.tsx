@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Link2,
   Lock,
   Merge,
   Pause,
@@ -70,7 +71,12 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
   const [tagTo, setTagTo] = useState(store.project.frames.length);
   const [tagColor, setTagColor] = useState<string>(TAG_COLORS[1]);
 
-  const layersReversed = [...store.project.layers].reverse(); // Top layer displayed first
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [dragFrameId, setDragFrameId] = useState<string | null>(null);
+  const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
+  const resizingRef = useRef<{ startY: number; startH: number } | null>(null);
+
+  const layersReversed = [...store.project.layers].reverse();
   const activeFrame = store.activeFrame;
 
   const avgFps = (() => {
@@ -78,6 +84,36 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
     if (totalMs <= 0) return 0;
     return Math.round((store.project.frames.length / (totalMs / 1000)) * 10) / 10;
   })();
+
+  const handleSplitterDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizingRef.current = { startY: e.clientY, startH: store.view.timelineHeight };
+  };
+
+  const handleSplitterMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizingRef.current) return;
+    const dy = resizingRef.current.startY - e.clientY;
+    const nextH = Math.max(150, Math.min(440, resizingRef.current.startH + dy));
+    store.setView((v) => ({ ...v, timelineHeight: Math.round(nextH) }));
+  };
+
+  const handleSplitterUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    resizingRef.current = null;
+  };
+
+  const handleFrameHeaderClick = (frameId: string, idx: number, shiftKey: boolean) => {
+    if (shiftKey && store.activeFrameIndex >= 0) {
+      const lo = Math.min(store.activeFrameIndex, idx);
+      const hi = Math.max(store.activeFrameIndex, idx);
+      setSelectedFrameIds(store.project.frames.slice(lo, hi + 1).map((f) => f.id));
+    } else {
+      setSelectedFrameIds([]);
+      store.setActiveFrameId(frameId);
+    }
+  };
 
   if (!store.view.timelineOpen) {
     return (
@@ -88,7 +124,9 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
           className="flex items-center gap-1.5 text-[#c3cad6] hover:text-[#fbbf24]"
         >
           <ChevronUp className="w-3.5 h-3.5" />
-          <span>Timeline ({store.project.layers.length} layers · {store.project.frames.length} frames)</span>
+          <span>
+            Timeline ({store.project.layers.length} layers · {store.project.frames.length} frames)
+          </span>
         </button>
         <button
           type="button"
@@ -106,8 +144,20 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
   return (
     <section
       aria-label="Timeline and Layers"
-      className="h-[224px] shrink-0 bg-[#191c24] border-t border-[#2d3444] flex flex-col select-none"
+      style={{ height: `${store.view.timelineHeight}px` }}
+      className="shrink-0 bg-[#191c24] border-t border-[#2d3444] flex flex-col select-none relative"
     >
+      {/* Draggable height splitter handle */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize timeline height"
+        onPointerDown={handleSplitterDown}
+        onPointerMove={handleSplitterMove}
+        onPointerUp={handleSplitterUp}
+        className="h-1 w-full cursor-ns-resize bg-transparent hover:bg-[#f59e0b]/60 transition-colors shrink-0 absolute -top-0.5 left-0 z-20"
+      />
+
       {/* Playback & frame toolbar */}
       <div className="h-9 shrink-0 px-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between gap-3 overflow-x-auto studio-scroll">
         <div className="flex items-center gap-1.5 shrink-0">
@@ -172,9 +222,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
             <span>{store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}</span>
           </button>
 
-          <span className="font-mono tabular-nums text-[11px] text-[#8c96a8] ml-1">
-            {avgFps} fps
-          </span>
+          <span className="font-mono tabular-nums text-[11px] text-[#8c96a8] ml-1">{avgFps} fps</span>
 
           <div className="w-px h-4 bg-[#2d3444] mx-1" />
 
@@ -196,15 +244,22 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         <div className="flex items-center gap-1.5 shrink-0">
           {activeFrame && (
             <label className="flex items-center gap-1.5 text-[11px] text-[#8c96a8] mr-1">
-              <span>Duration</span>
+              <span>{selectedFrameIds.length > 1 ? `Batch (${selectedFrameIds.length})` : 'Duration'}</span>
               <input
                 type="number"
                 min={10}
                 max={10000}
                 step={10}
-                aria-label="Active frame duration in ms"
+                aria-label="Frame duration in ms"
                 value={activeFrame.durationMs}
-                onChange={(e) => store.setFrameDuration(activeFrame.id, Number(e.target.value) || 100)}
+                onChange={(e) => {
+                  const ms = Number(e.target.value) || 100;
+                  if (selectedFrameIds.length > 1) {
+                    store.setMultipleFrameDurations(selectedFrameIds, ms);
+                  } else {
+                    store.setFrameDuration(activeFrame.id, ms);
+                  }
+                }}
                 className="w-16 bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono tabular-nums text-[#e5e9f0] text-center"
               />
               <span>ms</span>
@@ -238,7 +293,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
               setTagTo(store.project.frames.length);
               setShowAddTag((v) => !v);
             }}
-            title="Add Animation Tag"
+            title="Add Animation Tag (click any tag to loop it)"
             aria-label="Add animation tag"
             className="p-1 rounded border border-[#2d3444] bg-[#191c24] text-[#c3cad6] hover:text-[#fbbf24]"
           >
@@ -258,7 +313,6 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         </div>
       </div>
 
-      {/* Quick Add Tag inline strip */}
       {showAddTag && (
         <div className="px-3 py-1.5 bg-[#151821] border-b border-[#2d3444] flex flex-wrap items-center gap-2 text-[11px]">
           <span className="text-[#fbbf24] font-medium">New Tag:</span>
@@ -328,10 +382,9 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         </div>
       )}
 
-      {/* Main Matrix: Layers sidebar + Frames grid */}
+      {/* Main Matrix */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Layer Controls Header + Layer list */}
-        <div className="w-44 md:w-[268px] shrink-0 border-r border-[#2d3444] flex flex-col min-h-0">
+        <div className="w-44 md:w-[278px] shrink-0 border-r border-[#2d3444] flex flex-col min-h-0">
           <div className="h-9 shrink-0 px-2 bg-[#161922] border-b border-[#2d3444] flex items-center justify-between gap-1 overflow-x-auto studio-scroll">
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -391,7 +444,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
               </button>
             </div>
             {store.activeLayer && (
-              <div className="flex items-center gap-1 pr-0.5">
+              <div className="hidden md:flex items-center gap-1 pr-0.5 shrink-0">
                 <input
                   type="range"
                   min={0}
@@ -402,7 +455,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                   onChange={(e) => store.updateLayer(store.activeLayerId, { opacity: Number(e.target.value) })}
                   className="w-12 accent-[#f59e0b]"
                 />
-                <span className="font-mono tabular-nums text-[10px] text-[#8c96a8] w-6 text-right">
+                <span className="font-mono tabular-nums text-[10px] text-[#8c96a8] w-7 text-right">
                   {Math.round((store.activeLayer.opacity / 255) * 100)}%
                 </span>
               </div>
@@ -415,8 +468,18 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
               return (
                 <div
                   key={layer.id}
+                  draggable
+                  onDragStart={() => setDragLayerId(layer.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragLayerId && dragLayerId !== layer.id) {
+                      store.reorderLayer(dragLayerId, layer.id);
+                    }
+                    setDragLayerId(null);
+                  }}
+                  onDragEnd={() => setDragLayerId(null)}
                   onClick={() => store.setActiveLayerId(layer.id)}
-                  className={`h-8 px-2 flex items-center gap-1.5 border-b border-[#252b38] cursor-pointer transition-colors ${
+                  className={`h-8 px-1.5 flex items-center gap-1 border-b border-[#252b38] cursor-pointer transition-colors ${
                     isSelected ? 'bg-[#f59e0b]/15 text-[#fbbf24]' : 'text-[#c3cad6] hover:bg-[#212631]'
                   }`}
                 >
@@ -441,6 +504,25 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                     className={`p-0.5 rounded hover:bg-[#29303e] ${layer.locked ? 'text-[#f59e0b]' : 'text-[#4f586b] hover:text-[#8c96a8]'}`}
                   >
                     {layer.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      layer.linked
+                        ? 'Linked across all frames (click to unlink)'
+                        : 'Link this layer across all frames'
+                    }
+                    aria-label={layer.linked ? `Unlink layer ${layer.name}` : `Link layer ${layer.name}`}
+                    aria-pressed={Boolean(layer.linked)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      store.toggleLayerLinked(layer.id);
+                    }}
+                    className={`p-0.5 rounded hover:bg-[#29303e] ${
+                      layer.linked ? 'text-[#34d399]' : 'text-[#4f586b] hover:text-[#8c96a8]'
+                    }`}
+                  >
+                    <Link2 className="w-3 h-3" />
                   </button>
 
                   {editingLayerId === layer.id ? (
@@ -475,7 +557,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                         setEditingLayerId(layer.id);
                         setLayerDraftName(layer.name);
                       }}
-                      title="Double-click to rename"
+                      title="Double-click to rename · Drag row to reorder"
                       className="flex-1 min-w-0 truncate text-[12px]"
                     >
                       {layer.name}
@@ -496,21 +578,34 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         {/* Frames Matrix Grid */}
         <div className="flex-1 min-w-0 overflow-auto studio-scroll">
           <div className="inline-flex flex-col min-w-full">
-            {/* Tag row + Frame headers */}
             <div className="h-9 sticky top-0 z-10 bg-[#161922] border-b border-[#2d3444] flex flex-col justify-end">
-              {/* Tag colored bars */}
+              {/* Clickable tag bars (loop tag range!) */}
               <div className="relative h-4 flex items-center">
                 {store.project.tags.map((tag) => {
                   const left = tag.from * 38;
                   const width = Math.max(38, (tag.to - tag.from + 1) * 38);
+                  const isLooping = store.activeTagLoopId === tag.id;
                   return (
                     <div
                       key={tag.id}
-                      style={{ left, width, backgroundColor: `${tag.color}30`, borderColor: tag.color }}
-                      className="absolute top-0.5 h-3.5 rounded-sm border-b-2 px-1 flex items-center justify-between gap-1 text-[10px] text-[#e5e9f0] overflow-hidden"
-                      title={`Tag: ${tag.name} (frames ${tag.from + 1}–${tag.to + 1})`}
+                      style={{
+                        left,
+                        width,
+                        backgroundColor: isLooping ? `${tag.color}55` : `${tag.color}28`,
+                        borderColor: tag.color,
+                      }}
+                      className={`absolute top-0.5 h-3.5 rounded-sm border-b-2 px-1 flex items-center justify-between gap-1 text-[10px] text-[#e5e9f0] overflow-hidden ${
+                        isLooping ? 'ring-1 ring-[#fbbf24]' : ''
+                      }`}
+                      title={`Click "${tag.name}" to loop frames ${tag.from + 1}–${tag.to + 1}`}
                     >
-                      <span className="truncate font-medium">{tag.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => store.setActiveTagLoopId(isLooping ? null : tag.id)}
+                        className="truncate font-medium text-left flex-1 hover:text-[#fbbf24]"
+                      >
+                        {tag.name}
+                      </button>
                       <button
                         type="button"
                         aria-label={`Delete tag ${tag.name}`}
@@ -524,19 +619,33 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                 })}
               </div>
 
-              {/* Frame index row */}
+              {/* Draggable Frame Index headers (Shift+click for batch select) */}
               <div className="flex h-5">
                 {store.project.frames.map((frame, fi) => {
                   const isActive = frame.id === store.activeFrameId;
+                  const isMulti = selectedFrameIds.includes(frame.id);
                   return (
                     <button
                       key={frame.id}
                       type="button"
-                      onClick={() => store.setActiveFrameId(frame.id)}
-                      className={`w-[38px] shrink-0 font-mono tabular-nums text-[10px] flex items-center justify-center border-r border-[#252b38] transition-colors ${
+                      draggable
+                      onDragStart={() => setDragFrameId(frame.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragFrameId && dragFrameId !== frame.id) {
+                          store.reorderFrame(dragFrameId, frame.id);
+                        }
+                        setDragFrameId(null);
+                      }}
+                      onDragEnd={() => setDragFrameId(null)}
+                      onClick={(e) => handleFrameHeaderClick(frame.id, fi, e.shiftKey)}
+                      title="Click to select · Shift+click for batch duration · Drag to reorder"
+                      className={`w-[38px] shrink-0 font-mono tabular-nums text-[10px] flex items-center justify-center border-r border-[#252b38] transition-colors cursor-pointer ${
                         isActive
                           ? 'bg-[#f59e0b]/25 text-[#fbbf24] font-semibold'
-                          : 'text-[#8c96a8] hover:bg-[#212631] hover:text-[#e5e9f0]'
+                          : isMulti
+                            ? 'bg-[#f59e0b]/15 text-[#e5e9f0]'
+                            : 'text-[#8c96a8] hover:bg-[#212631] hover:text-[#e5e9f0]'
                       }`}
                     >
                       {fi + 1}
@@ -562,7 +671,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                         store.setActiveLayerId(layer.id);
                         store.setActiveFrameId(frame.id);
                       }}
-                      className={`w-[38px] h-full shrink-0 border-r border-[#252b38] flex items-center justify-center transition-colors ${
+                      className={`w-[38px] h-full shrink-0 border-r border-[#252b38] flex items-center justify-center transition-colors relative ${
                         isSelected
                           ? 'bg-[#f59e0b]/20 ring-1 ring-inset ring-[#f59e0b]'
                           : isActiveCol
@@ -570,6 +679,12 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                             : 'hover:bg-[#1f2430]'
                       }`}
                     >
+                      {layer.linked && (
+                        <span
+                          className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-[#34d399]/75"
+                          aria-hidden="true"
+                        />
+                      )}
                       <CelThumb
                         buffer={buf}
                         width={store.project.width}

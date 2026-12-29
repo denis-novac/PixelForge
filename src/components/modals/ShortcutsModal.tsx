@@ -37,6 +37,10 @@ const GROUPS = [
       ['Ctrl+A / Esc', 'Select all / Deselect'],
       ['Delete', 'Clear selected pixels'],
       ['Tab', 'Toggle timeline dock'],
+      ['[ / ]', 'Decrease / increase brush size'],
+      ['Arrow Keys', 'Nudge layer or selection 1px'],
+      [', / .', 'Previous / next frame'],
+      ['Enter', 'Play / pause animation'],
       ['Ctrl+S', 'Save project locally'],
       ['Ctrl+E', 'Open export dialog'],
     ],
@@ -87,6 +91,12 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ store }) => {
               </dl>
             </div>
           ))}
+        </div>
+        <div className="px-4 py-2.5 bg-[#212631] border-t border-[#2d3444] text-[11px] text-[#8c96a8]">
+          Tip: Drag &amp; drop <span className="font-mono text-[#e5e9f0]">.pxproj.json</span>,{' '}
+          <span className="font-mono text-[#e5e9f0]">PNG/JPG/WebP</span>, or{' '}
+          <span className="font-mono text-[#e5e9f0]">.hex/.gpl</span> files straight onto the canvas.
+          Touch screens support two-finger pinch-to-zoom and pan.
         </div>
       </div>
     </div>

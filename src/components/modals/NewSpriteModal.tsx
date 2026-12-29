@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { FolderOpen, ImagePlus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { FolderOpen, ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
+import { bufferToCanvas, compositeFrame } from '../../engine/compositor';
+import { STARTER_TEMPLATES, type SpriteTemplate } from '../../engine/templates';
 import type { EditorStore } from '../../store/useEditorStore';
 import type { BackgroundChoice } from '../../types/pixel';
 import { DEFAULT_CANVAS_PRESETS, MAX_CANVAS_SIZE } from '../../utils/constants';
@@ -7,6 +9,35 @@ import { DEFAULT_CANVAS_PRESETS, MAX_CANVAS_SIZE } from '../../utils/constants';
 interface NewSpriteModalProps {
   store: EditorStore;
 }
+
+const TemplateThumb: React.FC<{ template: SpriteTemplate }> = ({ template }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const proj = template.build();
+    const frame = proj.frames[0];
+    if (!frame) return;
+    const buf = compositeFrame(proj, frame.id);
+    const src = bufferToCanvas(buf, proj.width, proj.height);
+    canvas.width = proj.width;
+    canvas.height = proj.height;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, proj.width, proj.height);
+    ctx.drawImage(src, 0, 0);
+  }, [template]);
+
+  return (
+    <canvas
+      ref={ref}
+      className="w-10 h-10 object-contain pixelated"
+      aria-hidden="true"
+    />
+  );
+};
 
 export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
   const [name, setName] = useState('Untitled Sprite');
@@ -29,7 +60,7 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-2xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-3xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
           <h2 id="new-sprite-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             New Sprite / Open Project
@@ -44,9 +75,37 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
           </button>
         </div>
 
-        <div className="p-4 grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr] gap-5 overflow-y-auto studio-scroll">
-          {/* Left: Create form */}
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+        <div className="overflow-y-auto studio-scroll">
+          {/* Curated Starter Templates */}
+          <div className="px-4 pt-3.5 pb-3 border-b border-[#2d3444] bg-[#161922]">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#fbbf24] mb-2">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Start from a Curated Template</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+              {STARTER_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => store.loadTemplate(tpl.id)}
+                  title={tpl.description}
+                  className="p-2 rounded border border-[#2d3444] bg-[#111318] hover:border-[#f59e0b]/70 hover:bg-[#1b1f29] flex flex-col items-center gap-1.5 text-center transition-colors"
+                >
+                  <div className="w-12 h-12 rounded border border-[#2d3444] checker-bg-sm flex items-center justify-center p-1">
+                    <TemplateThumb template={tpl} />
+                  </div>
+                  <div className="w-full min-w-0">
+                    <div className="text-[11px] font-medium text-[#e5e9f0] truncate">{tpl.name}</div>
+                    <div className="font-mono text-[9px] text-[#8c96a8]">{tpl.sizeLabel}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="p-4 grid grid-cols-1 md:grid-cols-[1.1fr_0.9fr] gap-5">
+            {/* Left: Create form */}
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-medium text-[#8c96a8]">Project Name</span>
               <input
@@ -221,6 +280,7 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Maximize2, Minus, Plus } from 'lucide-react';
+import { Maximize2, Minus, Plus, Upload } from 'lucide-react';
 import {
   bresenhamLine,
   brushOffsets,
@@ -23,8 +23,9 @@ import {
   translateBuffer,
 } from '../engine/compositor';
 import type { EditorStore } from '../store/useEditorStore';
-import { celKey, type Point, type RGBA, type SelectionMask } from '../types/pixel';
+import { celKey, type CanvasBgMode, type Point, type RGBA, type SelectionMask } from '../types/pixel';
 import { adjustColorValue, blendOver, rgbaToHex } from '../utils/color';
+import { TOOL_HINTS } from '../utils/constants';
 
 export interface CanvasViewportHandle {
   fitToViewport: () => void;
@@ -52,6 +53,39 @@ interface StrokeState {
   startSelection: SelectionMask | null;
 }
 
+const RULER_SIZE = 20;
+
+function drawCheckerPattern(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  tile: number,
+  mode: CanvasBgMode,
+  solidColor: string,
+) {
+  if (mode === 'solid') {
+    ctx.fillStyle = solidColor;
+    ctx.fillRect(ox, oy, w, h);
+    return;
+  }
+  const c1 = mode === 'light' ? '#e5e7eb' : mode === 'gray' ? '#525866' : '#252a36';
+  const c2 = mode === 'light' ? '#cbd5e1' : mode === 'gray' ? '#636a7a' : '#2f3646';
+  ctx.fillStyle = c1;
+  ctx.fillRect(ox, oy, w, h);
+  ctx.fillStyle = c2;
+  const cols = Math.ceil(w / tile);
+  const rows = Math.ceil(h / tile);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (((r + c) & 1) === 0) {
+        ctx.fillRect(ox + c * tile, oy + r * tile, tile, tile);
+      }
+    }
+  }
+}
+
 export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewportProps>(
   ({ store, spaceHeld }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -59,13 +93,35 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     const [viewportSize, setViewportSize] = useState({ w: 800, h: 520 });
     const [hoverPx, setHoverPx] = useState<Point | null>(null);
     const [isPanning, setIsPanning] = useState(false);
+    const [dragOver, setDragOver] = useState(false);
 
     const strokeRef = useRef<StrokeState | null>(null);
     const previewBufferRef = useRef<Uint8ClampedArray | null>(null);
     const marqueeRectRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
     const marchOffsetRef = useRef<number>(0);
+    const refImgRef = useRef<HTMLImageElement | null>(null);
 
-    // Track container resize cleanly.
+    // Touch pinch-zoom tracking
+    const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+    const pinchRef = useRef<{ dist: number; zoom: number; midX: number; midY: number; panX: number; panY: number } | null>(
+      null,
+    );
+
+    // Cache decoded HTMLImageElement for reference overlay
+    useEffect(() => {
+      if (!store.referenceOverlay) {
+        refImgRef.current = null;
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        refImgRef.current = img;
+        drawViewport();
+      };
+      img.src = store.referenceOverlay.dataUrl;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [store.referenceOverlay?.dataUrl]);
+
     useEffect(() => {
       const el = containerRef.current;
       if (!el) return;
@@ -85,16 +141,19 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       const el = containerRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
-      const availW = Math.max(120, rect.width - 72);
-      const availH = Math.max(120, rect.height - 72);
-      const ideal = Math.floor(Math.min(availW / store.project.width, availH / store.project.height));
+      const rulerOffset = store.view.showRulers ? RULER_SIZE : 0;
+      const mult = store.view.tilePreview3x3 ? 3 : 1;
+      const availW = Math.max(120, rect.width - rulerOffset - 64);
+      const availH = Math.max(120, rect.height - rulerOffset - 64);
+      const ideal = Math.floor(
+        Math.min(availW / (store.project.width * mult), availH / (store.project.height * mult)),
+      );
       const clamped = Math.max(1, Math.min(32, ideal));
       store.setView((v) => ({ ...v, zoom: clamped, panX: 0, panY: 0 }));
     }, [store]);
 
     useImperativeHandle(ref, () => ({ fitToViewport }), [fitToViewport]);
 
-    // Auto-fit once on initial mount when viewport stabilizes.
     const autoFitDoneRef = useRef(false);
     useEffect(() => {
       if (!autoFitDoneRef.current && viewportSize.w > 100 && viewportSize.h > 100) {
@@ -105,12 +164,21 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
 
     const getOrigin = useCallback(() => {
       const zoom = store.view.zoom;
+      const rOff = store.view.showRulers ? RULER_SIZE : 0;
       const spriteW = store.project.width * zoom;
       const spriteH = store.project.height * zoom;
-      const ox = Math.round((viewportSize.w - spriteW) / 2 + store.view.panX);
-      const oy = Math.round((viewportSize.h - spriteH) / 2 + store.view.panY);
-      return { ox, oy, spriteW, spriteH };
-    }, [store.view.zoom, store.view.panX, store.view.panY, store.project.width, store.project.height, viewportSize]);
+      const ox = Math.round(rOff + (viewportSize.w - rOff - spriteW) / 2 + store.view.panX);
+      const oy = Math.round(rOff + (viewportSize.h - rOff - spriteH) / 2 + store.view.panY);
+      return { ox, oy, spriteW, spriteH, rOff };
+    }, [
+      store.view.zoom,
+      store.view.panX,
+      store.view.panY,
+      store.view.showRulers,
+      store.project.width,
+      store.project.height,
+      viewportSize,
+    ]);
 
     const clientToPixel = useCallback(
       (clientX: number, clientY: number): Point => {
@@ -145,61 +213,94 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
 
-      // Studio backdrop
+      // Backdrop
       ctx.fillStyle = '#111318';
       ctx.fillRect(0, 0, viewportSize.w, viewportSize.h);
 
-      const { ox, oy, spriteW, spriteH } = getOrigin();
+      const { ox, oy, spriteW, spriteH, rOff } = getOrigin();
       const { width, height } = store.project;
       const zoom = store.view.zoom;
-
-      // Subtle canvas drop shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-      ctx.fillRect(ox + 3, oy + 4, spriteW, spriteH);
-
-      // Transparency checkerboard clipped to sprite bounds
       const tile = Math.max(4, Math.min(16, zoom >= 6 ? Math.floor(zoom) : 8));
+
+      // Build current composited frame canvas once (reused for 3x3 tile preview)
+      const frame = store.project.frames[Math.max(0, store.activeFrameIndex)];
+      const frameCanvas = frame
+        ? bufferToCanvas(
+            compositeFrame(
+              store.project,
+              frame.id,
+              previewBufferRef.current ? store.activeLayerId : undefined,
+              previewBufferRef.current ?? undefined,
+            ),
+            width,
+            height,
+          )
+        : null;
+
+      // Clip drawing workspace to exclude rulers
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(rOff, rOff, viewportSize.w - rOff, viewportSize.h - rOff);
+      ctx.clip();
+
+      // 3x3 Live Seamless Tile Preview (draws 8 surrounding ghosted copies)
+      if (store.view.tilePreview3x3 && frameCanvas) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.fillRect(ox - spriteW + 3, oy - spriteH + 4, spriteW * 3, spriteH * 3);
+        for (let ty = -1; ty <= 1; ty++) {
+          for (let tx = -1; tx <= 1; tx++) {
+            if (tx === 0 && ty === 0) continue;
+            const gx = ox + tx * spriteW;
+            const gy = oy + ty * spriteH;
+            drawCheckerPattern(ctx, gx, gy, spriteW, spriteH, tile, store.view.canvasBgMode, store.view.canvasBgColor);
+            ctx.save();
+            ctx.globalAlpha = 0.85;
+            ctx.drawImage(frameCanvas, gx, gy, spriteW, spriteH);
+            ctx.restore();
+            ctx.strokeStyle = 'rgba(45, 52, 68, 0.6)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(gx + 0.5, gy + 0.5, spriteW - 1, spriteH - 1);
+          }
+        }
+      } else {
+        // Subtle canvas drop shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillRect(ox + 3, oy + 4, spriteW, spriteH);
+      }
+
+      // Main sprite tile clipped
       ctx.save();
       ctx.beginPath();
       ctx.rect(ox, oy, spriteW, spriteH);
       ctx.clip();
 
-      ctx.fillStyle = '#252a36';
-      ctx.fillRect(ox, oy, spriteW, spriteH);
-      ctx.fillStyle = '#2f3646';
-      const cols = Math.ceil(spriteW / tile);
-      const rows = Math.ceil(spriteH / tile);
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (((r + c) & 1) === 0) {
-            ctx.fillRect(ox + c * tile, oy + r * tile, tile, tile);
-          }
-        }
+      drawCheckerPattern(ctx, ox, oy, spriteW, spriteH, tile, store.view.canvasBgMode, store.view.canvasBgColor);
+
+      // Non-exported reference image overlay beneath sprite
+      if (store.referenceOverlay?.visible && refImgRef.current) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.05, Math.min(1, store.referenceOverlay.opacity / 100));
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(refImgRef.current, ox, oy, spriteW, spriteH);
+        ctx.restore();
+        ctx.imageSmoothingEnabled = false;
       }
 
-      // Onion skin beneath active layer? Render tinted behind composited frame.
+      // Onion skin beneath active frame
       if (store.view.onionSkin && !store.isPlaying) {
         const onionBuf = buildOnionSkinBuffer(store.project, Math.max(0, store.activeFrameIndex));
         const onionCanvas = bufferToCanvas(onionBuf, width, height);
         ctx.drawImage(onionCanvas, ox, oy, spriteW, spriteH);
       }
 
-      // Composited active frame (with live stroke buffer override if drawing)
-      const frame = store.project.frames[Math.max(0, store.activeFrameIndex)];
-      if (frame) {
-        const comp = compositeFrame(
-          store.project,
-          frame.id,
-          previewBufferRef.current ? store.activeLayerId : undefined,
-          previewBufferRef.current ?? undefined,
-        );
-        const frameCanvas = bufferToCanvas(comp, width, height);
+      if (frameCanvas) {
         ctx.drawImage(frameCanvas, ox, oy, spriteW, spriteH);
       }
 
       // Crisp 1px pixel grid (auto-hides when zoomed out below 5x)
       if (store.view.showPixelGrid && zoom >= 5) {
-        ctx.strokeStyle = 'rgba(229, 233, 240, 0.08)';
+        ctx.strokeStyle =
+          store.view.canvasBgMode === 'light' ? 'rgba(17, 19, 24, 0.12)' : 'rgba(229, 233, 240, 0.08)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = 1; x < width; x++) {
@@ -218,7 +319,7 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       // Optional chunk / tile grid
       const tg = store.view.tileGridSize;
       if (tg > 0) {
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = tg; x < width; x += tg) {
@@ -260,10 +361,18 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
 
       ctx.restore();
 
-      // Outer hairline canvas frame border
-      ctx.strokeStyle = '#3a4256';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(ox - 0.5, oy - 0.5, spriteW + 1, spriteH + 1);
+      // Main tile border (amber dashed when 3x3 tile preview active to clarify editable center tile)
+      if (store.view.tilePreview3x3) {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(ox - 0.5, oy - 0.5, spriteW + 1, spriteH + 1);
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = '#3a4256';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(ox - 0.5, oy - 0.5, spriteW + 1, spriteH + 1);
+      }
 
       // Active marquee drag preview
       const mq = marqueeRectRef.current;
@@ -323,26 +432,115 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       }
 
       // Hover brush footprint preview
-      if (hoverPx && !isPanning && !spaceHeld && hoverPx.x >= 0 && hoverPx.x < width && hoverPx.y >= 0 && hoverPx.y < height) {
+      if (
+        hoverPx &&
+        !isPanning &&
+        !spaceHeld &&
+        hoverPx.x >= 0 &&
+        hoverPx.x < width &&
+        hoverPx.y >= 0 &&
+        hoverPx.y < height
+      ) {
         const showFootprint =
-          store.activeTool === 'pencil' ||
-          store.activeTool === 'eraser' ||
-          store.activeTool === 'shade';
+          store.activeTool === 'pencil' || store.activeTool === 'eraser' || store.activeTool === 'shade';
         if (showFootprint) {
           const offsets = brushOffsets(store.toolOptions.brushSize, store.toolOptions.brushShape);
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+          ctx.strokeStyle =
+            store.view.canvasBgMode === 'light' ? 'rgba(17, 19, 24, 0.7)' : 'rgba(255, 255, 255, 0.78)';
           ctx.lineWidth = 1;
           for (const off of offsets) {
             const cx = hoverPx.x + off.x;
             const cy = hoverPx.y + off.y;
             if (cx < 0 || cx >= width || cy < 0 || cy >= height) continue;
-            ctx.strokeRect(ox + cx * zoom + 0.5, oy + cy * zoom + 0.5, Math.max(1, zoom - 1), Math.max(1, zoom - 1));
+            ctx.strokeRect(
+              ox + cx * zoom + 0.5,
+              oy + cy * zoom + 0.5,
+              Math.max(1, zoom - 1),
+              Math.max(1, zoom - 1),
+            );
           }
         } else {
-          ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
           ctx.lineWidth = 1;
-          ctx.strokeRect(ox + hoverPx.x * zoom + 0.5, oy + hoverPx.y * zoom + 0.5, Math.max(1, zoom - 1), Math.max(1, zoom - 1));
+          ctx.strokeRect(
+            ox + hoverPx.x * zoom + 0.5,
+            oy + hoverPx.y * zoom + 0.5,
+            Math.max(1, zoom - 1),
+            Math.max(1, zoom - 1),
+          );
         }
+      }
+
+      ctx.restore(); // End workspace clip
+
+      // Crisp Pixel Rulers along top and left edges
+      if (store.view.showRulers) {
+        ctx.fillStyle = '#161922';
+        ctx.fillRect(0, 0, viewportSize.w, RULER_SIZE);
+        ctx.fillRect(0, 0, RULER_SIZE, viewportSize.h);
+        ctx.strokeStyle = '#2d3444';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, RULER_SIZE - 0.5);
+        ctx.lineTo(viewportSize.w, RULER_SIZE - 0.5);
+        ctx.moveTo(RULER_SIZE - 0.5, 0);
+        ctx.lineTo(RULER_SIZE - 0.5, viewportSize.h);
+        ctx.stroke();
+
+        // Pick sensible label step in sprite pixels so labels never collide
+        const minLabelPx = 42;
+        const stepCandidates = [1, 2, 4, 8, 16, 32, 64, 128];
+        const step = stepCandidates.find((s) => s * zoom >= minLabelPx) ?? 128;
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#6f798d';
+        ctx.strokeStyle = '#3a4256';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+
+        // Horizontal ruler
+        for (let x = 0; x <= width; x += step) {
+          const sx = Math.round(ox + x * zoom);
+          if (sx < RULER_SIZE || sx > viewportSize.w) continue;
+          ctx.beginPath();
+          ctx.moveTo(sx + 0.5, RULER_SIZE - 6);
+          ctx.lineTo(sx + 0.5, RULER_SIZE - 1);
+          ctx.stroke();
+          ctx.fillText(String(x), sx + 3, 3);
+        }
+        // Vertical ruler
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let y = 0; y <= height; y += step) {
+          const sy = Math.round(oy + y * zoom);
+          if (sy < RULER_SIZE || sy > viewportSize.h) continue;
+          ctx.beginPath();
+          ctx.moveTo(RULER_SIZE - 6, sy + 0.5);
+          ctx.lineTo(RULER_SIZE - 1, sy + 0.5);
+          ctx.stroke();
+          ctx.save();
+          ctx.translate(7, sy + 10);
+          ctx.rotate(-Math.PI / 2);
+          ctx.fillText(String(y), 0, 0);
+          ctx.restore();
+        }
+
+        // Amber live cursor ticks on rulers
+        if (hoverPx && hoverPx.x >= 0 && hoverPx.x < width && hoverPx.y >= 0 && hoverPx.y < height) {
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+          const hx = Math.max(RULER_SIZE, ox + hoverPx.x * zoom);
+          const hy = Math.max(RULER_SIZE, oy + hoverPx.y * zoom);
+          ctx.fillRect(hx, 0, zoom, RULER_SIZE - 1);
+          ctx.fillRect(0, hy, RULER_SIZE - 1, zoom);
+        }
+
+        // Corner cap square
+        ctx.fillStyle = '#191c24';
+        ctx.fillRect(0, 0, RULER_SIZE - 1, RULER_SIZE - 1);
+        ctx.fillStyle = '#8c96a8';
+        ctx.font = '8px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('px', RULER_SIZE / 2 - 1, RULER_SIZE / 2);
       }
     }, [
       viewportSize,
@@ -355,17 +553,16 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       store.selection,
       store.activeTool,
       store.isPlaying,
+      store.referenceOverlay,
       hoverPx,
       isPanning,
       spaceHeld,
     ]);
 
-    // Redraw whenever store state or canvasRevision changes.
     useEffect(() => {
       drawViewport();
     }, [drawViewport, store.canvasRevision]);
 
-    // Animate marching ants only when a selection exists.
     useEffect(() => {
       if (!store.selection) return;
       let raf = 0;
@@ -460,12 +657,30 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     );
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // Two-finger pinch-to-zoom / pan for touch screens
+      if (e.pointerType === 'touch' && activePointersRef.current.size === 2) {
+        strokeRef.current = null;
+        previewBufferRef.current = null;
+        const pts = [...activePointersRef.current.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        pinchRef.current = {
+          dist: Math.max(10, dist),
+          zoom: store.view.zoom,
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2,
+          panX: store.view.panX,
+          panY: store.view.panY,
+        };
+        return;
+      }
+
       e.currentTarget.setPointerCapture(e.pointerId);
       const px = clientToPixel(e.clientX, e.clientY);
       const isMiddle = e.button === 1;
       const isRight = e.button === 2;
 
-      // Panning (middle button or Space+drag)
       if (isMiddle || (spaceHeld && e.button === 0)) {
         setIsPanning(true);
         strokeRef.current = {
@@ -487,7 +702,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      // Eyedropper or Alt+click quick sample
       if (store.activeTool === 'eyedropper' || e.altKey) {
         sampleColorAt(px, isRight);
         return;
@@ -496,7 +710,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       const { width, height } = store.project;
       const layer = store.activeLayer;
 
-      // Selection tools work even on locked layers.
       if (store.activeTool === 'marquee') {
         marqueeRectRef.current = { x0: px.x, y0: px.y, x1: px.x, y1: px.y };
         strokeRef.current = {
@@ -547,7 +760,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       const color = isRight ? store.getSecondaryRgba() : store.getPrimaryRgba();
       const isErase = store.activeTool === 'eraser' || color.a === 0;
 
-      // Paint Bucket (instant flood fill commit)
       if (store.activeTool === 'bucket') {
         const indices = floodFillIndices(
           workingCel,
@@ -573,7 +785,16 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
             workingCel[o + 2] = color.b;
             workingCel[o + 3] = 255;
           } else {
-            const bl = blendOver(workingCel[o], workingCel[o + 1], workingCel[o + 2], workingCel[o + 3], color.r, color.g, color.b, color.a);
+            const bl = blendOver(
+              workingCel[o],
+              workingCel[o + 1],
+              workingCel[o + 2],
+              workingCel[o + 3],
+              color.r,
+              color.g,
+              color.b,
+              color.a,
+            );
             workingCel[o] = bl.r;
             workingCel[o + 1] = bl.g;
             workingCel[o + 2] = bl.b;
@@ -584,7 +805,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      // Move tool
       if (store.activeTool === 'move') {
         strokeRef.current = {
           mode: 'move',
@@ -606,7 +826,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      // Shape tools (line, rect, ellipse)
       if (store.activeTool === 'line' || store.activeTool === 'rect' || store.activeTool === 'ellipse') {
         strokeRef.current = {
           mode: 'shape',
@@ -630,7 +849,6 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      // Freehand tools (pencil, eraser, shade)
       const shadedSet = store.activeTool === 'shade' ? new Set<number>() : undefined;
       strokeRef.current = {
         mode: 'draw',
@@ -654,6 +872,27 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     };
 
     const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (activePointersRef.current.has(e.pointerId)) {
+        activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (pinchRef.current && activePointersRef.current.size === 2) {
+        const pts = [...activePointersRef.current.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        const nextZoom = Math.max(1, Math.min(48, Math.round(pinchRef.current.zoom * (dist / pinchRef.current.dist))));
+        const dx = midX - pinchRef.current.midX;
+        const dy = midY - pinchRef.current.midY;
+        store.setView((v) => ({
+          ...v,
+          zoom: nextZoom,
+          panX: Math.round(pinchRef.current!.panX + dx),
+          panY: Math.round(pinchRef.current!.panY + dy),
+        }));
+        return;
+      }
+
       const px = clientToPixel(e.clientX, e.clientY);
       setHoverPx(px);
       const st = strokeRef.current;
@@ -718,13 +957,11 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      // Freehand draw
       if (px.x === st.lastPx.x && px.y === st.lastPx.y) return;
       const seg = bresenhamLine(st.lastPx.x, st.lastPx.y, px.x, px.y);
       st.lastPx = px;
 
       if (store.activeTool === 'pencil' && store.toolOptions.pixelPerfect && store.toolOptions.brushSize === 1) {
-        // Append raw segment and rebuild cleanly through pixel-perfect filter.
         for (let i = 1; i < seg.length; i++) st.rawPath.push(seg[i]);
         const filtered = filterPixelPerfect(st.rawPath);
         const buf = cloneBuffer(st.beforeCel, width, height);
@@ -744,6 +981,10 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     };
 
     const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+      activePointersRef.current.delete(e.pointerId);
+      if (activePointersRef.current.size < 2) {
+        pinchRef.current = null;
+      }
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
@@ -806,13 +1047,22 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         store.setSelection(bounds ? { width, height, mask: newMask, bounds } : null);
       }
 
-      store.commitCelEdit(
-        st.mode === 'move' ? 'Move' : st.mode === 'shape' ? 'Shape' : 'Draw',
-        store.activeLayerId,
-        store.activeFrameId,
-        st.beforeCel,
-        finalCel,
-      );
+      const label =
+        st.mode === 'move'
+          ? 'Move'
+          : st.mode === 'shape'
+            ? store.activeTool === 'line'
+              ? 'Line'
+              : store.activeTool === 'rect'
+                ? 'Rectangle'
+                : 'Ellipse'
+            : store.activeTool === 'eraser'
+              ? 'Erase'
+              : store.activeTool === 'shade'
+                ? 'Shade'
+                : 'Brush Stroke';
+
+      store.commitCelEdit(label, store.activeLayerId, store.activeFrameId, st.beforeCel, finalCel);
     };
 
     const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -826,19 +1076,19 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         const nextZoom = Math.max(1, Math.min(48, Math.round(v.zoom * factor)));
         if (nextZoom === v.zoom) return v;
 
+        const rOff = v.showRulers ? RULER_SIZE : 0;
         const oldSpriteW = store.project.width * v.zoom;
         const oldSpriteH = store.project.height * v.zoom;
-        const oldOx = (viewportSize.w - oldSpriteW) / 2 + v.panX;
-        const oldOy = (viewportSize.h - oldSpriteH) / 2 + v.panY;
+        const oldOx = rOff + (viewportSize.w - rOff - oldSpriteW) / 2 + v.panX;
+        const oldOy = rOff + (viewportSize.h - rOff - oldSpriteH) / 2 + v.panY;
 
-        // World pixel coordinate under cursor
         const wx = (mx - oldOx) / v.zoom;
         const wy = (my - oldOy) / v.zoom;
 
         const newSpriteW = store.project.width * nextZoom;
         const newSpriteH = store.project.height * nextZoom;
-        const nextPanX = mx - wx * nextZoom - (viewportSize.w - newSpriteW) / 2;
-        const nextPanY = my - wy * nextZoom - (viewportSize.h - newSpriteH) / 2;
+        const nextPanX = mx - wx * nextZoom - rOff - (viewportSize.w - rOff - newSpriteW) / 2;
+        const nextPanY = my - wy * nextZoom - rOff - (viewportSize.h - rOff - newSpriteH) / 2;
 
         return {
           ...v,
@@ -856,16 +1106,28 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
           : 'cursor-grab'
         : store.activeTool === 'move'
           ? 'cursor-move'
-          : store.activeTool === 'eyedropper'
-            ? 'cursor-crosshair'
-            : 'cursor-crosshair';
+          : 'cursor-crosshair';
 
     return (
-      <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#111318]">
-        <div
-          ref={containerRef}
-          className="relative flex-1 min-w-0 min-h-0 overflow-hidden"
-        >
+      <main
+        className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#111318]"
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!dragOver) setDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file) void store.handleDroppedFile(file);
+        }}
+      >
+        <div ref={containerRef} className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
           <canvas
             ref={canvasRef}
             data-testid="editor-canvas"
@@ -873,16 +1135,61 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={() => setHoverPx(null)}
             onWheel={handleWheel}
             onContextMenu={(e) => e.preventDefault()}
           />
+
+          {/* Reference Image compact floating controls when active */}
+          {store.referenceOverlay && (
+            <div className="absolute top-6 left-7 z-20 flex items-center gap-2 px-2.5 py-1 rounded bg-[#191c24]/92 border border-[#2d3444] shadow-lg text-[11px]">
+              <button
+                type="button"
+                onClick={() =>
+                  store.setReferenceOverlay((r) => (r ? { ...r, visible: !r.visible } : null))
+                }
+                className={store.referenceOverlay.visible ? 'text-[#fbbf24]' : 'text-[#8c96a8]'}
+              >
+                Ref: {store.referenceOverlay.name}
+              </button>
+              <input
+                type="range"
+                min={5}
+                max={95}
+                aria-label="Reference image opacity"
+                value={store.referenceOverlay.opacity}
+                onChange={(e) =>
+                  store.setReferenceOverlay((r) => (r ? { ...r, opacity: Number(e.target.value) } : null))
+                }
+                className="w-16 accent-[#f59e0b]"
+              />
+              <button
+                type="button"
+                aria-label="Remove reference image"
+                onClick={() => store.setReferenceOverlay(null)}
+                className="text-[#8c96a8] hover:text-[#ef4444]"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {/* Drag-and-drop overlay indicator */}
+          {dragOver && (
+            <div className="pointer-events-none absolute inset-3 z-30 rounded-lg border-2 border-dashed border-[#f59e0b] bg-[#111318]/80 flex flex-col items-center justify-center gap-2 text-[#fbbf24]">
+              <Upload className="w-8 h-8" />
+              <span className="text-[13px] font-semibold">
+                Drop .pxproj.json, PNG/JPG/WebP, or .hex/.gpl palette
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Slim Bottom Status Bar */}
-        <footer className="h-7 shrink-0 bg-[#191c24] border-t border-[#2d3444] px-3 flex items-center justify-between gap-4 text-[11px] text-[#8c96a8] select-none">
-          <div className="flex items-center gap-3 min-w-0 font-mono tabular-nums">
-            <span className="min-w-[68px]" data-testid="status-coords">
+        <footer className="h-7 shrink-0 bg-[#191c24] border-t border-[#2d3444] px-3 flex items-center justify-between gap-3 text-[11px] text-[#8c96a8] select-none overflow-hidden">
+          <div className="flex items-center gap-2.5 min-w-0 font-mono tabular-nums">
+            <span className="min-w-[54px]" data-testid="status-coords">
               {hoverPx &&
               hoverPx.x >= 0 &&
               hoverPx.x < store.project.width &&
@@ -895,17 +1202,23 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
             <span data-testid="status-dimensions">
               {store.project.width}×{store.project.height}
             </span>
-            <span aria-hidden="true" className="text-[#3a4256]">|</span>
-            <span className="font-sans text-[#8c96a8] truncate hidden sm:inline">
-              {store.autoSaveState === 'saving'
-                ? 'Saving locally...'
-                : store.autoSaveState === 'error'
-                  ? 'Local save issue'
-                  : 'Saved in browser'}
+            <span aria-hidden="true" className="text-[#3a4256] hidden xl:inline">|</span>
+            <span className="font-sans text-[#6f798d] truncate hidden xl:inline">
+              {TOOL_HINTS[store.activeTool]}
             </span>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden sm:inline text-[#8c96a8]">
+              {store.autoSaveState === 'saving'
+                ? 'Saving...'
+                : store.autoSaveState === 'error'
+                  ? 'Save issue'
+                  : 'Saved locally'}
+            </span>
+
+            <span aria-hidden="true" className="text-[#3a4256] hidden sm:inline">|</span>
+
             <div className="flex items-center gap-1">
               <button
                 type="button"

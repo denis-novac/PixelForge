@@ -20,6 +20,13 @@ interface ExportModalProps {
 
 const SCALE_PRESETS = [1, 2, 4, 8, 16];
 
+function formatBytes(bytes: number | null): string {
+  if (bytes === null || bytes < 0) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
   const [options, setOptions] = useState<ExportOptions>({
     tab: 'spritesheet',
@@ -37,7 +44,38 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
     paletteFormat: 'gpl',
   });
   const [busy, setBusy] = useState(false);
+  const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null);
+  const [animFrameId, setAnimFrameId] = useState<string>(store.activeFrameId);
   const previewRef = useRef<HTMLCanvasElement>(null);
+
+  const animatedFrames = useMemo(() => {
+    if (options.tagId !== 'all') {
+      const tag = store.project.tags.find((t) => t.id === options.tagId);
+      if (tag) {
+        return store.project.frames.slice(
+          Math.max(0, tag.from),
+          Math.min(store.project.frames.length, tag.to + 1),
+        );
+      }
+    }
+    return store.project.frames;
+  }, [store.project.frames, store.project.tags, options.tagId]);
+
+  // Real-time animated playback inside the Animated export tab
+  useEffect(() => {
+    if (options.tab !== 'animated' || animatedFrames.length === 0) return;
+    const idx = animatedFrames.findIndex((f) => f.id === animFrameId);
+    const currentIdx = idx >= 0 ? idx : 0;
+    const current = animatedFrames[currentIdx];
+    if (idx < 0) setAnimFrameId(current.id);
+    if (animatedFrames.length <= 1) return;
+
+    const timer = window.setTimeout(() => {
+      const next = animatedFrames[(currentIdx + 1) % animatedFrames.length];
+      if (next) setAnimFrameId(next.id);
+    }, Math.max(25, current.durationMs));
+    return () => window.clearTimeout(timer);
+  }, [options.tab, animatedFrames, animFrameId]);
 
   const sheetPreview = useMemo(() => {
     if (options.tab !== 'spritesheet') return null;
@@ -55,10 +93,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
     if (!ctx) return;
 
     let src: HTMLCanvasElement | null = null;
-    if (options.tab === 'single' || options.tab === 'animated') {
+    if (options.tab === 'single') {
       src = renderSingleFrameCanvas(
         store.project,
         store.activeFrameId,
+        1,
+        options.transparentBg,
+        options.bgColor,
+      );
+    } else if (options.tab === 'animated') {
+      const targetId = animatedFrames.some((f) => f.id === animFrameId)
+        ? animFrameId
+        : (animatedFrames[0]?.id ?? store.activeFrameId);
+      src = renderSingleFrameCanvas(
+        store.project,
+        targetId,
         1,
         options.transparentBg,
         options.bgColor,
@@ -77,7 +126,62 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, src.width, src.height);
     ctx.drawImage(src, 0, 0);
-  }, [store.project, store.activeFrameId, options, sheetPreview]);
+  }, [store.project, store.activeFrameId, animFrameId, animatedFrames, options, sheetPreview]);
+
+  // Debounced estimated export file size readout
+  useEffect(() => {
+    let cancelled = false;
+    setEstimatedBytes(null);
+    const timer = window.setTimeout(async () => {
+      try {
+        let size = 0;
+        if (options.tab === 'single') {
+          const mime =
+            options.singleFormat === 'webp'
+              ? 'image/webp'
+              : options.singleFormat === 'jpg'
+                ? 'image/jpeg'
+                : 'image/png';
+          const transparent = options.singleFormat === 'jpg' ? false : options.transparentBg;
+          const c = renderSingleFrameCanvas(store.project, store.activeFrameId, options.scale, transparent, options.bgColor);
+          const blob = await canvasToBlob(c, mime);
+          size = blob.size;
+        } else if (options.tab === 'animated') {
+          if (store.project.width * store.project.height * options.scale * options.scale * animatedFrames.length > 16_000_000) {
+            if (!cancelled) setEstimatedBytes(null);
+            return;
+          }
+          if (options.animatedFormat === 'gif') {
+            size = exportAnimatedGifBlob(store.project, options).size;
+          } else {
+            size = (await exportFrameSequenceZip(store.project, options)).size;
+          }
+        } else if (options.tab === 'spritesheet') {
+          const result = buildSpriteSheet(store.project, options);
+          const pngBlob = await canvasToBlob(result.canvas, 'image/png');
+          size = pngBlob.size + (options.includeJson ? new Blob([result.metadataJson]).size : 0);
+        } else if (options.tab === 'project') {
+          size = new Blob([JSON.stringify(serializeProject(store.project))]).size;
+        } else if (options.tab === 'palette') {
+          if (options.paletteFormat === 'hex') {
+            size = new Blob([serializeHexPalette(store.project.palette)]).size;
+          } else if (options.paletteFormat === 'gpl') {
+            size = new Blob([serializeGplPalette(store.project.palette, store.project.name)]).size;
+          } else {
+            size = (await canvasToBlob(renderPalettePngCanvas(store.project.palette, 16), 'image/png')).size;
+          }
+        }
+        if (!cancelled) setEstimatedBytes(size);
+      } catch {
+        if (!cancelled) setEstimatedBytes(null);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [store.project, store.activeFrameId, options, animatedFrames.length]);
 
   const handleExport = async () => {
     setBusy(true);
@@ -442,15 +546,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
           {/* Live Preview */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-[11px] text-[#8c96a8]">
-              <span>Live Preview</span>
+              <span>
+                {options.tab === 'animated' ? 'Live Animated Preview' : 'Live Preview'}
+              </span>
               {options.tab !== 'project' && options.tab !== 'palette' && (
                 <span className="font-mono tabular-nums text-[#e5e9f0]">
-                  Output: {outW}×{outH} px
+                  {outW}×{outH} px
+                  {estimatedBytes !== null && (
+                    <span className="text-[#8c96a8]"> · ~{formatBytes(estimatedBytes)}</span>
+                  )}
+                </span>
+              )}
+              {(options.tab === 'project' || options.tab === 'palette') && estimatedBytes !== null && (
+                <span className="font-mono tabular-nums text-[#e5e9f0]">
+                  ~{formatBytes(estimatedBytes)}
                 </span>
               )}
             </div>
             <div className="h-52 rounded border border-[#2d3444] checker-bg flex items-center justify-center p-3 overflow-hidden">
-              <canvas ref={previewRef} className="pixelated max-w-full max-h-full object-contain" />
+              <canvas
+                ref={previewRef}
+                className={`pixelated object-contain ${
+                  options.tab === 'spritesheet' ? 'max-w-full max-h-full' : 'w-full h-full'
+                }`}
+              />
             </div>
 
             {options.tab === 'spritesheet' && options.includeJson && sheetPreview && (
@@ -461,23 +580,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
           </div>
         </div>
 
-        <div className="px-4 py-3 bg-[#212631] border-t border-[#2d3444] flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => store.setActiveModal(null)}
-            className="px-3 py-1.5 rounded border border-[#2d3444] text-[#c3cad6] hover:text-[#e5e9f0] text-[12px]"
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleExport()}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] disabled:opacity-50 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {busy ? 'Exporting...' : 'Download Export'}
-          </button>
+        <div className="px-4 py-3 bg-[#212631] border-t border-[#2d3444] flex items-center justify-between gap-2">
+          <div className="text-[11px] text-[#8c96a8] font-mono tabular-nums">
+            {estimatedBytes !== null ? `Est. size: ${formatBytes(estimatedBytes)}` : 'Calculating size...'}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => store.setActiveModal(null)}
+              className="px-3 py-1.5 rounded border border-[#2d3444] text-[#c3cad6] hover:text-[#e5e9f0] text-[12px]"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleExport()}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] disabled:opacity-50 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {busy ? 'Exporting...' : 'Download Export'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

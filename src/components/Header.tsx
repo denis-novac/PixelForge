@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Redo2, Undo2 } from 'lucide-react';
+import { Download, History, Redo2, Undo2 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
 import { BUILTIN_PALETTES } from '../utils/constants';
 
@@ -18,23 +18,31 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(store.project.name);
   const navRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setDraftName(store.project.name);
   }, [store.project.name]);
 
   useEffect(() => {
-    if (!openMenu) return;
+    if (!openMenu && !historyOpen) return;
     const handleOutside = (e: MouseEvent) => {
       if (navRef.current && !navRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
       }
+      if (historyRef.current && !historyRef.current.contains(e.target as Node)) {
+        setHistoryOpen(false);
+      }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setHistoryOpen(false);
+      }
     };
     window.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleEsc);
@@ -42,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       window.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [openMenu]);
+  }, [openMenu, historyOpen]);
 
   const commitName = () => {
     setEditingName(false);
@@ -56,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
 
   const menus: Record<string, MenuItem[]> = {
     File: [
-      { label: 'New Sprite...', shortcut: 'Ctrl+N', action: () => store.setActiveModal('new') },
+      { label: 'New Sprite / Templates...', shortcut: 'Ctrl+N', action: () => store.setActiveModal('new') },
       { label: 'Open Project (.pxproj.json)...', shortcut: 'Ctrl+O', action: () => void store.openLocalFile() },
       { divider: true, label: '' },
       { label: 'Save Project', shortcut: 'Ctrl+S', action: () => void store.saveLocalFile(false) },
@@ -64,12 +72,23 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       { divider: true, label: '' },
       { label: 'Import Image as New Sprite...', action: () => void store.importImage(true) },
       { label: 'Import Image as New Layer...', action: () => void store.importImage(false) },
+      { label: 'Load Reference Overlay...', action: () => void store.loadReferenceImage() },
       { divider: true, label: '' },
       { label: 'Export...', shortcut: 'Ctrl+E', action: () => store.setActiveModal('export') },
     ],
     Edit: [
-      { label: 'Undo', shortcut: 'Ctrl+Z', action: store.undo, disabled: !store.canUndo },
-      { label: 'Redo', shortcut: 'Ctrl+Y', action: store.redo, disabled: !store.canRedo },
+      {
+        label: store.undoLabel ? `Undo: ${store.undoLabel}` : 'Undo',
+        shortcut: 'Ctrl+Z',
+        action: store.undo,
+        disabled: !store.canUndo,
+      },
+      {
+        label: store.redoLabel ? `Redo: ${store.redoLabel}` : 'Redo',
+        shortcut: 'Ctrl+Y',
+        action: store.redo,
+        disabled: !store.canRedo,
+      },
       { divider: true, label: '' },
       { label: 'Cut', shortcut: 'Ctrl+X', action: () => store.copySelection(true) },
       { label: 'Copy', shortcut: 'Ctrl+C', action: () => store.copySelection(false) },
@@ -80,11 +99,32 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       { label: 'Deselect', shortcut: 'Esc', action: store.clearSelection, disabled: !store.selection },
     ],
     Sprite: [
+      {
+        label: 'Auto-Outline...',
+        action: () => {
+          store.setEffectsTab('outline');
+          store.setActiveModal('effects');
+        },
+      },
+      {
+        label: 'Drop Shadow...',
+        action: () => {
+          store.setEffectsTab('shadow');
+          store.setActiveModal('effects');
+        },
+      },
+      {
+        label: 'Replace Color...',
+        action: () => {
+          store.setEffectsTab('replace');
+          store.setActiveModal('effects');
+        },
+      },
+      { divider: true, label: '' },
       { label: 'Resize / Scale Canvas...', action: () => store.setActiveModal('resize') },
       { divider: true, label: '' },
       { label: 'Flip Layer Horizontal', action: () => store.flipSpriteOrLayer('h', 'layer') },
       { label: 'Flip Layer Vertical', action: () => store.flipSpriteOrLayer('v', 'layer') },
-      { divider: true, label: '' },
       { label: 'Flip Sprite Horizontal', action: () => store.flipSpriteOrLayer('h', 'sprite') },
       { label: 'Flip Sprite Vertical', action: () => store.flipSpriteOrLayer('v', 'sprite') },
       { divider: true, label: '' },
@@ -102,6 +142,14 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         action: () => store.setView((v) => ({ ...v, showPixelGrid: !v.showPixelGrid })),
       },
       {
+        label: store.view.showRulers ? 'Hide Pixel Rulers' : 'Show Pixel Rulers',
+        action: () => store.setView((v) => ({ ...v, showRulers: !v.showRulers })),
+      },
+      {
+        label: store.view.tilePreview3x3 ? 'Disable 3×3 Tile Preview' : 'Enable 3×3 Tile Preview',
+        action: () => store.setView((v) => ({ ...v, tilePreview3x3: !v.tilePreview3x3 })),
+      },
+      {
         label: `Tile Grid: ${store.view.tileGridSize === 0 ? 'Off' : `${store.view.tileGridSize}×${store.view.tileGridSize}`}`,
         action: () =>
           store.setView((v) => ({
@@ -113,6 +161,10 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         label: store.view.onionSkin ? 'Disable Onion Skin' : 'Enable Onion Skin',
         action: () => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin })),
       },
+      { divider: true, label: '' },
+      { label: 'Background: Dark Checker', action: () => store.setView((v) => ({ ...v, canvasBgMode: 'dark' })) },
+      { label: 'Background: Light Checker', action: () => store.setView((v) => ({ ...v, canvasBgMode: 'light' })) },
+      { label: 'Background: Mid Gray', action: () => store.setView((v) => ({ ...v, canvasBgMode: 'gray' })) },
       { divider: true, label: '' },
       {
         label: store.view.timelineOpen ? 'Hide Timeline' : 'Show Timeline',
@@ -126,11 +178,9 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         action: () => store.loadPalettePreset(p.id),
       })),
       { divider: true, label: '' },
+      { label: 'Extract Palette from Sprite', action: store.extractPaletteFromSprite },
       { label: 'Import Palette (.hex / .gpl / .png)...', action: () => void store.importPaletteFile() },
-      {
-        label: 'Export Palette...',
-        action: () => store.setActiveModal('export'),
-      },
+      { label: 'Export Palette...', action: () => store.setActiveModal('export') },
     ],
     Help: [
       { label: 'Keyboard Shortcuts', shortcut: '?', action: () => store.setActiveModal('shortcuts') },
@@ -161,16 +211,9 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
 
   return (
     <header className="h-10 shrink-0 bg-[#191c24] border-b border-[#2d3444] px-3 flex items-center justify-between gap-3 select-none z-40">
-      {/* Left: Brand mark + classic studio menus */}
       <div className="flex items-center gap-3 min-w-0" ref={navRef}>
         <div className="flex items-center gap-2 shrink-0 pr-2 border-r border-[#2d3444]">
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-            className="shrink-0"
-          >
+          <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
             <rect x="0" y="0" width="16" height="16" rx="2.5" fill="#212631" />
             <rect x="3" y="3" width="4" height="4" fill="#f59e0b" />
             <rect x="7" y="3" width="3" height="3" fill="#fbbf24" />
@@ -207,7 +250,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                 {isOpen && (
                   <div
                     role="menu"
-                    className="absolute left-0 top-full mt-1 min-w-[230px] bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/50 py-1 z-50"
+                    className="absolute left-0 top-full mt-1 min-w-[248px] bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/50 py-1 z-50"
                   >
                     {menus[menuName].map((item, idx) =>
                       item.divider ? (
@@ -240,7 +283,6 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           })}
         </nav>
 
-        {/* Compact mobile menu trigger */}
         <div className="relative md:hidden">
           <button
             type="button"
@@ -286,8 +328,8 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         </div>
       </div>
 
-      {/* Center: Editable Project Name + unsaved indicator */}
-      <div className="hidden md:flex items-center gap-1.5 min-w-0">
+      {/* Editable project title */}
+      <div className="hidden lg:flex items-center gap-1.5 min-w-0">
         {editingName ? (
           <input
             type="text"
@@ -325,13 +367,13 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         )}
       </div>
 
-      {/* Right: Undo/Redo + primary Export action */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      {/* Undo/Redo + History Popover + Export */}
+      <div className="flex items-center gap-1 shrink-0">
         <button
           type="button"
           onClick={store.undo}
           disabled={!store.canUndo}
-          title="Undo (Ctrl+Z)"
+          title={store.undoLabel ? `Undo: ${store.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
           aria-label="Undo"
           className="p-1.5 rounded text-[#c3cad6] hover:bg-[#212631] hover:text-[#e5e9f0] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
         >
@@ -341,12 +383,49 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           type="button"
           onClick={store.redo}
           disabled={!store.canRedo}
-          title="Redo (Ctrl+Y)"
+          title={store.redoLabel ? `Redo: ${store.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
           aria-label="Redo"
           className="p-1.5 rounded text-[#c3cad6] hover:bg-[#212631] hover:text-[#e5e9f0] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
+
+        <div className="relative hidden sm:block" ref={historyRef}>
+          <button
+            type="button"
+            disabled={store.undoLabels.length === 0}
+            onClick={() => setHistoryOpen((v) => !v)}
+            title="Edit History"
+            aria-label="Edit history"
+            className="p-1.5 rounded text-[#8c96a8] hover:bg-[#212631] hover:text-[#fbbf24] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
+          >
+            <History className="w-3.5 h-3.5" />
+          </button>
+          {historyOpen && (
+            <div className="absolute right-0 top-full mt-1 w-48 bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/60 py-1 z-50">
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8c96a8] border-b border-[#2d3444]">
+                Undo History
+              </div>
+              <div className="max-h-52 overflow-y-auto studio-scroll py-0.5">
+                {store.undoLabels.map((lbl, idx) => (
+                  <button
+                    key={`${lbl}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      store.jumpUndo(idx + 1);
+                      setHistoryOpen(false);
+                    }}
+                    className="w-full px-2.5 py-1 text-left text-[11.5px] text-[#e5e9f0] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">{lbl}</span>
+                    <span className="font-mono text-[10px] text-[#8c96a8]">-{idx + 1}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="w-px h-4 bg-[#2d3444] mx-1" />
         <button
           type="button"

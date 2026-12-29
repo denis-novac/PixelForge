@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, Download, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Download, FolderOpen, Pipette, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
 import { hexToRgba, hsvToRgb, normalizeHex, rgbaToHex, rgbToHsv } from '../utils/color';
 import { BUILTIN_PALETTES } from '../utils/constants';
@@ -10,6 +10,7 @@ interface ColorPanelProps {
 
 export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
   const [target, setTarget] = useState<'primary' | 'secondary'>('primary');
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
   const activeColor = target === 'primary' ? store.primaryColor : store.secondaryColor;
   const effectiveHex = activeColor === 'transparent' ? '#000000' : activeColor;
   const rgb = hexToRgba(effectiveHex, 255);
@@ -18,7 +19,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
   const svCanvasRef = useRef<HTMLCanvasElement>(null);
   const draggingSvRef = useRef(false);
 
-  // Sync HSV when external swatch selection happens
   useEffect(() => {
     if (activeColor === 'transparent') return;
     const c = hexToRgba(activeColor, 255);
@@ -26,7 +26,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
     setHexDraft(activeColor);
   }, [activeColor]);
 
-  // Draw HSV Saturation/Value square
   useEffect(() => {
     const canvas = svCanvasRef.current;
     if (!canvas) return;
@@ -85,12 +84,32 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
 
   return (
     <section className="flex flex-col border-b border-[#2d3444] min-h-0 flex-1 overflow-hidden">
-      {/* Header + primary/secondary swatches */}
       <div className="px-3 py-2 border-b border-[#2d3444] flex items-center justify-between">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#8c96a8]">
           Color &amp; Palette
         </h2>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={store.extractPaletteFromSprite}
+            title="Extract palette from sprite colors"
+            aria-label="Extract palette from sprite"
+            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#fbbf24] transition-colors"
+          >
+            <Pipette className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              store.setEffectsTab('replace');
+              store.setActiveModal('effects');
+            }}
+            title="Replace color across sprite"
+            aria-label="Replace color across sprite"
+            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#fbbf24] transition-colors"
+          >
+            <RefreshCw className="w-3 h-3" />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -108,7 +127,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
       </div>
 
       <div className="p-3 flex flex-col gap-2.5 overflow-y-auto studio-scroll min-h-0 flex-1">
-        {/* Swatch selector */}
+        {/* Swatch selector with overlap visual */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -254,7 +273,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
           ))}
         </div>
 
-        {/* Palette preset + actions */}
+        {/* Palette preset + Import/Export */}
         <div className="flex items-center gap-1 pt-1 border-t border-[#2d3444]">
           <select
             aria-label="Load palette preset"
@@ -294,12 +313,11 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
           </button>
         </div>
 
-        {/* Palette swatches grid */}
+        {/* Palette swatches grid with drag-and-drop reordering */}
         <div className="grid grid-cols-8 gap-0.5 p-1 bg-[#111318] border border-[#2d3444] rounded">
-          {/* Transparent swatch */}
           <button
             type="button"
-            title="Transparent / Erase (left-click primary, right-click secondary)"
+            title="Transparent / Erase (left: primary · right: secondary)"
             aria-label="Transparent color swatch"
             onClick={() => store.setPrimaryColor('transparent')}
             onContextMenu={(e) => {
@@ -319,7 +337,17 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
               <button
                 key={`${color}-${idx}`}
                 type="button"
-                title={`${color.toUpperCase()} (Left: Primary · Right: Secondary)`}
+                draggable
+                onDragStart={() => setDragIdx(idx)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragIdx !== null && dragIdx !== idx) {
+                    store.reorderPaletteColor(dragIdx, idx);
+                  }
+                  setDragIdx(null);
+                }}
+                onDragEnd={() => setDragIdx(null)}
+                title={`${color.toUpperCase()} (Left: Primary · Right: Secondary · Drag: reorder)`}
                 aria-label={`Palette color ${color}`}
                 onClick={() => store.setPrimaryColor(color)}
                 onContextMenu={(e) => {
@@ -327,7 +355,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                   store.setSecondaryColor(color);
                 }}
                 style={{ backgroundColor: color }}
-                className={`aspect-square rounded-[2px] border transition-transform ${
+                className={`aspect-square rounded-[2px] border transition-transform cursor-grab active:cursor-grabbing ${
                   isPrimary
                     ? 'border-white ring-1 ring-[#f59e0b] scale-105 z-10'
                     : isSecondary
@@ -339,7 +367,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
           })}
         </div>
 
-        {/* Add / Update / Delete swatch controls */}
         <div className="flex items-center gap-1">
           <button
             type="button"

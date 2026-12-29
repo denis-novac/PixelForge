@@ -50,6 +50,19 @@ export interface Layer {
   visible: boolean;
   locked: boolean;
   opacity: number; // 0..255
+  /** When true, edits to any frame on this layer propagate across all frames. */
+  linked?: boolean;
+}
+
+export type CanvasBgMode = 'dark' | 'light' | 'gray' | 'solid';
+
+export interface ReferenceOverlay {
+  dataUrl: string;
+  name: string;
+  width: number;
+  height: number;
+  visible: boolean;
+  opacity: number; // 0..100
 }
 
 export interface Frame {
@@ -135,10 +148,15 @@ export interface ViewSettings {
   panY: number;
   showPixelGrid: boolean;
   tileGridSize: 0 | 8 | 16 | 32;
+  tilePreview3x3: boolean;
+  showRulers: boolean;
+  canvasBgMode: CanvasBgMode;
+  canvasBgColor: string;
   onionSkin: boolean;
   previewScale: 1 | 2 | 4;
   timelineOpen: boolean;
   timelineHeight: number;
+  rightPanelWidth: number;
 }
 
 export interface SelectionMask {
@@ -161,8 +179,11 @@ export type ModalId =
   | 'new'
   | 'export'
   | 'resize'
+  | 'effects'
   | 'legal'
   | 'shortcuts';
+
+export type EffectsTab = 'outline' | 'shadow' | 'replace';
 
 export type LegalTab = 'terms' | 'privacy' | 'opensource';
 

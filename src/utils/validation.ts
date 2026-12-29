@@ -153,6 +153,7 @@ export function validateAndHydrateProject(raw: unknown): ParseResult<Project> {
       visible: item.visible,
       locked: item.locked,
       opacity: item.opacity,
+      ...(typeof item.linked === 'boolean' ? { linked: item.linked } : {}),
     });
   }
 
