@@ -1,0 +1,6 @@
+{
+  "name": "PixelForge",
+  "description": "100% client-side, offline-first pixel art and sprite animation editor inspired by Aseprite.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,589 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  Layers,
+  Lock,
+  Merge,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  SkipBack,
+  SkipForward,
+  Tag,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import { bufferHasPixels, bufferToCanvas } from '../engine/compositor';
+import type { EditorStore } from '../store/useEditorStore';
+import { celKey } from '../types/pixel';
+import { TAG_COLORS } from '../utils/constants';
+
+interface CelThumbProps {
+  buffer: Uint8ClampedArray | undefined;
+  width: number;
+  height: number;
+  revision: number;
+}
+
+const CelThumb: React.FC<CelThumbProps> = ({ buffer, width, height, revision }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const hasPixels = bufferHasPixels(buffer);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !buffer || !hasPixels) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const src = bufferToCanvas(buffer, width, height);
+    const scale = Math.min(canvas.width / width, canvas.height / height);
+    const dw = Math.max(1, Math.round(width * scale));
+    const dh = Math.max(1, Math.round(height * scale));
+    ctx.drawImage(src, Math.round((canvas.width - dw) / 2), Math.round((canvas.height - dh) / 2), dw, dh);
+  }, [buffer, width, height, hasPixels, revision]);
+
+  if (!hasPixels) {
+    return <span className="w-1.5 h-1.5 rounded-full border border-[#4b556e]" aria-hidden="true" />;
+  }
+  return <canvas ref={ref} width={22} height={22} className="w-[22px] h-[22px] pixelated" />;
+};
+
+interface TimelineProps {
+  store: EditorStore;
+}
+
+export const Timeline: React.FC<TimelineProps> = ({ store }) => {
+  const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
+  const [layerDraftName, setLayerDraftName] = useState('');
+  const [showAddTag, setShowAddTag] = useState(false);
+  const [tagName, setTagName] = useState('walk');
+  const [tagFrom, setTagFrom] = useState(1);
+  const [tagTo, setTagTo] = useState(store.project.frames.length);
+  const [tagColor, setTagColor] = useState<string>(TAG_COLORS[1]);
+
+  const layersReversed = [...store.project.layers].reverse(); // Top layer displayed first
+  const activeFrame = store.activeFrame;
+
+  const avgFps = (() => {
+    const totalMs = store.project.frames.reduce((acc, f) => acc + f.durationMs, 0);
+    if (totalMs <= 0) return 0;
+    return Math.round((store.project.frames.length / (totalMs / 1000)) * 10) / 10;
+  })();
+
+  if (!store.view.timelineOpen) {
+    return (
+      <div className="h-7 shrink-0 bg-[#191c24] border-t border-[#2d3444] px-3 flex items-center justify-between text-[11px] select-none">
+        <button
+          type="button"
+          onClick={() => store.setView((v) => ({ ...v, timelineOpen: true }))}
+          className="flex items-center gap-1.5 text-[#c3cad6] hover:text-[#fbbf24]"
+        >
+          <ChevronUp className="w-3.5 h-3.5" />
+          <span>Timeline ({store.project.layers.length} layers · {store.project.frames.length} frames)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => store.setIsPlaying((p) => !p)}
+          disabled={store.project.frames.length <= 1}
+          className="flex items-center gap-1 text-[#8c96a8] hover:text-[#10b981] disabled:opacity-40"
+        >
+          {store.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+          <span>{store.isPlaying ? 'Pause' : 'Play'}</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Timeline and Layers"
+      className="h-[224px] shrink-0 bg-[#191c24] border-t border-[#2d3444] flex flex-col select-none"
+    >
+      {/* Playback & frame toolbar */}
+      <div className="h-9 shrink-0 px-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between gap-3 overflow-x-auto studio-scroll">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => store.setView((v) => ({ ...v, timelineOpen: false }))}
+            title="Collapse Timeline (Tab)"
+            aria-label="Collapse Timeline"
+            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="w-px h-4 bg-[#2d3444] mx-0.5" />
+
+          <button
+            type="button"
+            aria-label="Previous frame"
+            onClick={() => {
+              const prev = (store.activeFrameIndex - 1 + store.project.frames.length) % store.project.frames.length;
+              store.setActiveFrameId(store.project.frames[prev].id);
+            }}
+            className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+          >
+            <SkipBack className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            aria-label={store.isPlaying ? 'Pause animation' : 'Play animation'}
+            onClick={() => store.setIsPlaying((p) => !p)}
+            disabled={store.project.frames.length <= 1}
+            className={`px-2 py-1 rounded flex items-center gap-1 text-[11px] font-medium transition-colors ${
+              store.isPlaying
+                ? 'bg-[#10b981]/20 text-[#34d399] border border-[#10b981]/50'
+                : 'bg-[#191c24] text-[#e5e9f0] border border-[#2d3444] hover:border-[#f59e0b]/70 hover:text-[#fbbf24]'
+            } disabled:opacity-40`}
+          >
+            {store.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{store.isPlaying ? 'Pause' : 'Play'}</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Next frame"
+            onClick={() => {
+              const next = (store.activeFrameIndex + 1) % store.project.frames.length;
+              store.setActiveFrameId(store.project.frames[next].id);
+            }}
+            className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => store.setPlaybackMode((m) => (m === 'loop' ? 'pingpong' : 'loop'))}
+            title={`Playback mode: ${store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}`}
+            className="px-2 py-0.5 rounded border border-[#2d3444] bg-[#191c24] text-[11px] text-[#c3cad6] hover:text-[#e5e9f0] flex items-center gap-1"
+          >
+            <Repeat className="w-3 h-3" />
+            <span>{store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}</span>
+          </button>
+
+          <span className="font-mono tabular-nums text-[11px] text-[#8c96a8] ml-1">
+            {avgFps} fps
+          </span>
+
+          <div className="w-px h-4 bg-[#2d3444] mx-1" />
+
+          <button
+            type="button"
+            onClick={() => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin }))}
+            aria-pressed={store.view.onionSkin}
+            className={`px-2 py-0.5 rounded border text-[11px] transition-colors flex items-center gap-1 ${
+              store.view.onionSkin
+                ? 'border-[#f59e0b]/70 bg-[#f59e0b]/15 text-[#fbbf24]'
+                : 'border-[#2d3444] bg-[#191c24] text-[#8c96a8] hover:text-[#e5e9f0]'
+            }`}
+          >
+            <Layers className="w-3 h-3" />
+            <span>Onion Skin</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {activeFrame && (
+            <label className="flex items-center gap-1.5 text-[11px] text-[#8c96a8] mr-1">
+              <span>Duration</span>
+              <input
+                type="number"
+                min={10}
+                max={10000}
+                step={10}
+                aria-label="Active frame duration in ms"
+                value={activeFrame.durationMs}
+                onChange={(e) => store.setFrameDuration(activeFrame.id, Number(e.target.value) || 100)}
+                className="w-16 bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono tabular-nums text-[#e5e9f0] text-center"
+              />
+              <span>ms</span>
+            </label>
+          )}
+
+          <button
+            type="button"
+            onClick={() => store.addFrame(false)}
+            title="New Blank Frame"
+            className="px-2 py-0.5 rounded border border-[#2d3444] bg-[#191c24] text-[11px] text-[#e5e9f0] hover:border-[#f59e0b]/70 hover:text-[#fbbf24] flex items-center gap-1"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Frame</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => store.addFrame(true)}
+            title="Duplicate Active Frame"
+            aria-label="Duplicate frame"
+            className="p-1 rounded border border-[#2d3444] bg-[#191c24] text-[#c3cad6] hover:text-[#fbbf24]"
+          >
+            <Copy className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTagFrom(Math.max(1, store.activeFrameIndex + 1));
+              setTagTo(store.project.frames.length);
+              setShowAddTag((v) => !v);
+            }}
+            title="Add Animation Tag"
+            aria-label="Add animation tag"
+            className="p-1 rounded border border-[#2d3444] bg-[#191c24] text-[#c3cad6] hover:text-[#fbbf24]"
+          >
+            <Tag className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => store.deleteFrame(store.activeFrameId)}
+            disabled={store.project.frames.length <= 1}
+            title="Delete Active Frame"
+            aria-label="Delete frame"
+            className="p-1 rounded border border-[#2d3444] bg-[#191c24] text-[#8c96a8] hover:text-[#ef4444] disabled:opacity-35"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Add Tag inline strip */}
+      {showAddTag && (
+        <div className="px-3 py-1.5 bg-[#151821] border-b border-[#2d3444] flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-[#fbbf24] font-medium">New Tag:</span>
+          <input
+            type="text"
+            value={tagName}
+            maxLength={32}
+            placeholder="idle / walk / attack"
+            aria-label="Tag name"
+            onChange={(e) => setTagName(e.target.value)}
+            className="bg-[#111318] border border-[#2d3444] rounded px-2 py-0.5 text-[#e5e9f0] w-28"
+          />
+          <label className="flex items-center gap-1 text-[#8c96a8]">
+            From
+            <input
+              type="number"
+              min={1}
+              max={store.project.frames.length}
+              value={tagFrom}
+              onChange={(e) => setTagFrom(Number(e.target.value) || 1)}
+              className="w-11 bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 font-mono text-[#e5e9f0] text-center"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-[#8c96a8]">
+            To
+            <input
+              type="number"
+              min={1}
+              max={store.project.frames.length}
+              value={tagTo}
+              onChange={(e) => setTagTo(Number(e.target.value) || 1)}
+              className="w-11 bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 font-mono text-[#e5e9f0] text-center"
+            />
+          </label>
+          <div className="flex items-center gap-1">
+            {TAG_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Tag color ${c}`}
+                onClick={() => setTagColor(c)}
+                style={{ backgroundColor: c }}
+                className={`w-4 h-4 rounded-sm border ${
+                  tagColor === c ? 'border-white scale-110' : 'border-transparent'
+                }`}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              store.addTag(tagName, tagFrom - 1, tagTo - 1, tagColor);
+              setShowAddTag(false);
+            }}
+            className="px-2 py-0.5 rounded bg-[#f59e0b] text-[#111318] font-semibold"
+          >
+            Save Tag
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddTag(false)}
+            aria-label="Cancel tag"
+            className="p-0.5 text-[#8c96a8] hover:text-[#e5e9f0]"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Matrix: Layers sidebar + Frames grid */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Layer Controls Header + Layer list */}
+        <div className="w-44 md:w-[268px] shrink-0 border-r border-[#2d3444] flex flex-col min-h-0">
+          <div className="h-9 shrink-0 px-2 bg-[#161922] border-b border-[#2d3444] flex items-center justify-between gap-1 overflow-x-auto studio-scroll">
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={store.addLayer}
+                title="Add Layer"
+                aria-label="Add layer"
+                className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#fbbf24]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => store.duplicateLayer(store.activeLayerId)}
+                title="Duplicate Layer"
+                aria-label="Duplicate layer"
+                className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#fbbf24]"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => store.moveLayer(store.activeLayerId, 'up')}
+                title="Move Layer Up"
+                aria-label="Move layer up"
+                className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+              >
+                <ArrowUp className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => store.moveLayer(store.activeLayerId, 'down')}
+                title="Move Layer Down"
+                aria-label="Move layer down"
+                className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+              >
+                <ArrowDown className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => store.mergeLayerDown(store.activeLayerId)}
+                title="Merge Layer Down"
+                aria-label="Merge layer down"
+                className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#fbbf24]"
+              >
+                <Merge className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => store.deleteLayer(store.activeLayerId)}
+                disabled={store.project.layers.length <= 1}
+                title="Delete Layer"
+                aria-label="Delete layer"
+                className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#ef4444] disabled:opacity-35"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+            {store.activeLayer && (
+              <div className="flex items-center gap-1 pr-0.5">
+                <input
+                  type="range"
+                  min={0}
+                  max={255}
+                  title="Active Layer Opacity"
+                  aria-label="Active layer opacity"
+                  value={store.activeLayer.opacity}
+                  onChange={(e) => store.updateLayer(store.activeLayerId, { opacity: Number(e.target.value) })}
+                  className="w-12 accent-[#f59e0b]"
+                />
+                <span className="font-mono tabular-nums text-[10px] text-[#8c96a8] w-6 text-right">
+                  {Math.round((store.activeLayer.opacity / 255) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto studio-scroll">
+            {layersReversed.map((layer) => {
+              const isSelected = layer.id === store.activeLayerId;
+              return (
+                <div
+                  key={layer.id}
+                  onClick={() => store.setActiveLayerId(layer.id)}
+                  className={`h-8 px-2 flex items-center gap-1.5 border-b border-[#252b38] cursor-pointer transition-colors ${
+                    isSelected ? 'bg-[#f59e0b]/15 text-[#fbbf24]' : 'text-[#c3cad6] hover:bg-[#212631]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label={layer.visible ? `Hide layer ${layer.name}` : `Show layer ${layer.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      store.updateLayer(layer.id, { visible: !layer.visible });
+                    }}
+                    className={`p-0.5 rounded hover:bg-[#29303e] ${layer.visible ? 'text-[#c3cad6]' : 'text-[#4f586b]'}`}
+                  >
+                    {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={layer.locked ? `Unlock layer ${layer.name}` : `Lock layer ${layer.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      store.updateLayer(layer.id, { locked: !layer.locked });
+                    }}
+                    className={`p-0.5 rounded hover:bg-[#29303e] ${layer.locked ? 'text-[#f59e0b]' : 'text-[#4f586b] hover:text-[#8c96a8]'}`}
+                  >
+                    {layer.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  </button>
+
+                  {editingLayerId === layer.id ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={layerDraftName}
+                      maxLength={48}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setLayerDraftName(e.target.value)}
+                      onBlur={() => {
+                        if (layerDraftName.trim()) {
+                          store.updateLayer(layer.id, { name: layerDraftName.trim() });
+                        }
+                        setEditingLayerId(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (layerDraftName.trim()) {
+                            store.updateLayer(layer.id, { name: layerDraftName.trim() });
+                          }
+                          setEditingLayerId(null);
+                        }
+                        if (e.key === 'Escape') setEditingLayerId(null);
+                      }}
+                      className="flex-1 min-w-0 bg-[#111318] border border-[#f59e0b] rounded px-1 py-0 text-[11px] text-[#e5e9f0] outline-none"
+                    />
+                  ) : (
+                    <span
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingLayerId(layer.id);
+                        setLayerDraftName(layer.name);
+                      }}
+                      title="Double-click to rename"
+                      className="flex-1 min-w-0 truncate text-[12px]"
+                    >
+                      {layer.name}
+                    </span>
+                  )}
+
+                  {layer.opacity < 255 && (
+                    <span className="font-mono text-[10px] text-[#8c96a8] shrink-0">
+                      {Math.round((layer.opacity / 255) * 100)}%
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Frames Matrix Grid */}
+        <div className="flex-1 min-w-0 overflow-auto studio-scroll">
+          <div className="inline-flex flex-col min-w-full">
+            {/* Tag row + Frame headers */}
+            <div className="h-9 sticky top-0 z-10 bg-[#161922] border-b border-[#2d3444] flex flex-col justify-end">
+              {/* Tag colored bars */}
+              <div className="relative h-4 flex items-center">
+                {store.project.tags.map((tag) => {
+                  const left = tag.from * 38;
+                  const width = Math.max(38, (tag.to - tag.from + 1) * 38);
+                  return (
+                    <div
+                      key={tag.id}
+                      style={{ left, width, backgroundColor: `${tag.color}30`, borderColor: tag.color }}
+                      className="absolute top-0.5 h-3.5 rounded-sm border-b-2 px-1 flex items-center justify-between gap-1 text-[10px] text-[#e5e9f0] overflow-hidden"
+                      title={`Tag: ${tag.name} (frames ${tag.from + 1}–${tag.to + 1})`}
+                    >
+                      <span className="truncate font-medium">{tag.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`Delete tag ${tag.name}`}
+                        onClick={() => store.deleteTag(tag.id)}
+                        className="opacity-60 hover:opacity-100 shrink-0"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Frame index row */}
+              <div className="flex h-5">
+                {store.project.frames.map((frame, fi) => {
+                  const isActive = frame.id === store.activeFrameId;
+                  return (
+                    <button
+                      key={frame.id}
+                      type="button"
+                      onClick={() => store.setActiveFrameId(frame.id)}
+                      className={`w-[38px] shrink-0 font-mono tabular-nums text-[10px] flex items-center justify-center border-r border-[#252b38] transition-colors ${
+                        isActive
+                          ? 'bg-[#f59e0b]/25 text-[#fbbf24] font-semibold'
+                          : 'text-[#8c96a8] hover:bg-[#212631] hover:text-[#e5e9f0]'
+                      }`}
+                    >
+                      {fi + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Cel Rows */}
+            {layersReversed.map((layer) => (
+              <div key={layer.id} className="flex h-8 border-b border-[#252b38]">
+                {store.project.frames.map((frame) => {
+                  const isSelected = layer.id === store.activeLayerId && frame.id === store.activeFrameId;
+                  const isActiveCol = frame.id === store.activeFrameId;
+                  const buf = store.project.cels[celKey(layer.id, frame.id)];
+                  return (
+                    <button
+                      key={`${layer.id}-${frame.id}`}
+                      type="button"
+                      aria-label={`Cel ${layer.name} frame ${store.project.frames.indexOf(frame) + 1}`}
+                      onClick={() => {
+                        store.setActiveLayerId(layer.id);
+                        store.setActiveFrameId(frame.id);
+                      }}
+                      className={`w-[38px] h-full shrink-0 border-r border-[#252b38] flex items-center justify-center transition-colors ${
+                        isSelected
+                          ? 'bg-[#f59e0b]/20 ring-1 ring-inset ring-[#f59e0b]'
+                          : isActiveCol
+                            ? 'bg-[#212631]'
+                            : 'hover:bg-[#1f2430]'
+                      }`}
+                    >
+                      <CelThumb
+                        buffer={buf}
+                        width={store.project.width}
+                        height={store.project.height}
+                        revision={store.canvasRevision}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
