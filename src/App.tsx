@@ -3,6 +3,7 @@ import { Palette } from 'lucide-react';
 import { CanvasViewport, type CanvasViewportHandle } from './components/CanvasViewport';
 import { ColorPanel } from './components/ColorPanel';
 import { Header } from './components/Header';
+import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
 import { EffectsModal } from './components/modals/EffectsModal';
 import { ExportModal } from './components/modals/ExportModal';
 import { LegalModal } from './components/modals/LegalModal';
@@ -37,6 +38,12 @@ export default function App() {
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const rightResizeRef = useRef<{ startX: number; startW: number } | null>(null);
 
+  const swapColors = () => {
+    const p = store.primaryColor;
+    store.setPrimaryColor(store.secondaryColor);
+    store.setSecondaryColor(p);
+  };
+
   useEffect(() => {
     const isInputTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -45,6 +52,16 @@ export default function App() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      // Always allow Ctrl+K command palette toggle
+      if (mod && key === 'k') {
+        e.preventDefault();
+        store.setActiveModal(store.activeModal === 'command' ? null : 'command');
+        return;
+      }
+
       if (isInputTarget(e.target)) return;
 
       if (e.code === 'Space') {
@@ -52,9 +69,6 @@ export default function App() {
         setSpaceHeld(true);
         return;
       }
-
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
 
       if (mod) {
         if (key === 'z' && !e.shiftKey) {
@@ -166,7 +180,6 @@ export default function App() {
     };
   }, [store]);
 
-  // Right dock width resize handlers
   const handleRightResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
     rightResizeRef.current = { startX: e.clientX, startW: store.view.rightPanelWidth };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -184,13 +197,19 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#111318] text-[#e5e9f0]">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#101218] text-[#e6eaf2]">
       <Header store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
       <OptionsBar store={store} />
 
-      {/* Main Docked IDE Body */}
+      {/* Main Docked Studio Body */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
-        <Toolbar activeTool={store.activeTool} onSelectTool={store.setActiveTool} />
+        <Toolbar
+          activeTool={store.activeTool}
+          onSelectTool={store.setActiveTool}
+          primaryColor={store.primaryColor}
+          secondaryColor={store.secondaryColor}
+          onSwapColors={swapColors}
+        />
 
         <CanvasViewport ref={canvasRef} store={store} spaceHeld={spaceHeld} />
 
@@ -203,14 +222,14 @@ export default function App() {
           onPointerMove={handleRightResizeMove}
           onPointerUp={handleRightResizeEnd}
           onPointerCancel={handleRightResizeEnd}
-          className="hidden lg:block w-1 shrink-0 cursor-ew-resize bg-[#2d3444] hover:bg-[#f59e0b]/70 transition-colors"
+          className="hidden lg:block w-px shrink-0 cursor-ew-resize bg-[#262d3b] hover:bg-[#f59e0b]/70 hover:w-1 transition-colors"
         />
 
         {/* Right Dock (Desktop persistent, Mobile drawer toggle) */}
         <aside
           aria-label="Color, Palette and Live Preview"
           style={{ width: store.view.rightPanelWidth }}
-          className="hidden lg:flex shrink-0 bg-[#191c24] flex-col min-h-0"
+          className="hidden lg:flex shrink-0 bg-[#171a22] flex-col min-h-0"
         >
           <ColorPanel store={store} />
           <PreviewWindow store={store} />
@@ -221,13 +240,13 @@ export default function App() {
           type="button"
           onClick={() => setMobilePaletteOpen((v) => !v)}
           aria-label="Toggle color and preview panel"
-          className="lg:hidden absolute top-7 right-2 z-30 p-2 rounded border border-[#2d3444] bg-[#191c24]/95 text-[#fbbf24] shadow-lg"
+          className="lg:hidden absolute top-7 right-2 z-30 p-2 rounded-lg bg-[#1c202a]/95 border border-[#2f3749] text-[#fbbf24] shadow-lg"
         >
           <Palette className="w-4 h-4" />
         </button>
 
         {mobilePaletteOpen && (
-          <div className="lg:hidden absolute inset-y-0 right-0 z-30 w-[268px] bg-[#191c24] border-l border-[#2d3444] shadow-2xl flex flex-col min-h-0">
+          <div className="dialog-enter lg:hidden absolute inset-y-0 right-0 z-30 w-[268px] bg-[#171a22] border-l border-[#262d3b] shadow-2xl flex flex-col min-h-0">
             <ColorPanel store={store} />
             <PreviewWindow store={store} />
           </div>
@@ -238,6 +257,9 @@ export default function App() {
       <Timeline store={store} />
 
       {/* Active Modal */}
+      {store.activeModal === 'command' && (
+        <CommandPaletteModal store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
+      )}
       {store.activeModal === 'new' && <NewSpriteModal store={store} />}
       {store.activeModal === 'export' && <ExportModal store={store} />}
       {store.activeModal === 'resize' && <ResizeModal store={store} />}
@@ -250,12 +272,12 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-10 right-4 z-50 px-3 py-1.5 rounded border shadow-lg text-[12px] font-medium flex items-center gap-2.5 ${
+          className={`dialog-enter fixed bottom-10 right-4 z-50 px-3 py-1.5 rounded-lg border shadow-xl text-[12px] font-medium flex items-center gap-2.5 ${
             store.toast.tone === 'error'
-              ? 'bg-[#2a181c] border-[#ef4444]/60 text-[#fecaca]'
+              ? 'bg-[#2a181c] border-[#ef4444]/55 text-[#fecaca]'
               : store.toast.tone === 'success'
-                ? 'bg-[#162722] border-[#10b981]/60 text-[#a7f3d0]'
-                : 'bg-[#212631] border-[#3a4256] text-[#e5e9f0]'
+                ? 'bg-[#162722] border-[#10b981]/55 text-[#a7f3d0]'
+                : 'bg-[#1f2430] border-[#323b4f] text-[#e6eaf2]'
           }`}
         >
           <span>{store.toast.text}</span>
@@ -263,7 +285,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => store.undo()}
-              className="px-1.5 py-0.5 rounded bg-[#f59e0b]/20 hover:bg-[#f59e0b]/35 border border-[#f59e0b]/50 text-[#fbbf24] font-semibold text-[11px] transition-colors"
+              className="px-1.5 py-0.5 rounded bg-[#f59e0b]/20 hover:bg-[#f59e0b]/35 text-[#fbbf24] font-semibold text-[11px] transition-colors"
             >
               Undo
             </button>

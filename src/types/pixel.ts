@@ -180,6 +180,7 @@ export type ModalId =
   | 'export'
   | 'resize'
   | 'effects'
+  | 'command'
   | 'legal'
   | 'shortcuts';
 

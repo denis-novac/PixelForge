@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, History, Redo2, Undo2 } from 'lucide-react';
+import { Download, History, Redo2, Search, Undo2 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
 import { BUILTIN_PALETTES } from '../utils/constants';
 
@@ -183,6 +183,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       { label: 'Export Palette...', action: () => store.setActiveModal('export') },
     ],
     Help: [
+      { label: 'Command Palette', shortcut: 'Ctrl+K', action: () => store.setActiveModal('command') },
       { label: 'Keyboard Shortcuts', shortcut: '?', action: () => store.setActiveModal('shortcuts') },
       { divider: true, label: '' },
       {
@@ -210,18 +211,19 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
   };
 
   return (
-    <header className="h-10 shrink-0 bg-[#191c24] border-b border-[#2d3444] px-3 flex items-center justify-between gap-3 select-none z-40">
-      <div className="flex items-center gap-3 min-w-0" ref={navRef}>
-        <div className="flex items-center gap-2 shrink-0 pr-2 border-r border-[#2d3444]">
-          <svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
-            <rect x="0" y="0" width="16" height="16" rx="2.5" fill="#212631" />
+    <header className="h-10 shrink-0 bg-[#171a22] border-b border-[#262d3b] px-3 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-3 select-none z-40">
+      {/* Left: Brand mark + Menus */}
+      <div className="flex items-center gap-2.5 min-w-0" ref={navRef}>
+        <div className="flex items-center gap-2 shrink-0 pr-2.5 border-r border-[#262d3b]">
+          <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
+            <rect x="0" y="0" width="16" height="16" rx="3" fill="#232836" />
             <rect x="3" y="3" width="4" height="4" fill="#f59e0b" />
             <rect x="7" y="3" width="3" height="3" fill="#fbbf24" />
             <rect x="3" y="7" width="3" height="6" fill="#d97706" />
-            <rect x="7" y="7" width="3" height="3" fill="#e5e9f0" />
+            <rect x="7" y="7" width="3" height="3" fill="#e6eaf2" />
             <rect x="10" y="10" width="3" height="3" fill="#10b981" />
           </svg>
-          <span className="font-semibold tracking-wide text-[#e5e9f0] text-[13px] whitespace-nowrap">
+          <span className="font-semibold tracking-tight text-[#e6eaf2] text-[13px] whitespace-nowrap">
             PixelForge
           </span>
         </div>
@@ -239,10 +241,10 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                   }}
                   aria-haspopup="menu"
                   aria-expanded={isOpen}
-                  className={`px-2 py-1 text-[12px] font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-[12px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     isOpen
-                      ? 'bg-[#29303e] text-[#fbbf24]'
-                      : 'text-[#c3cad6] hover:bg-[#212631] hover:text-[#e5e9f0]'
+                      ? 'bg-[#262c3a] text-[#fbbf24]'
+                      : 'text-[#aeb7c8] hover:bg-[#1f2430] hover:text-[#e6eaf2]'
                   }`}
                 >
                   {menuName}
@@ -250,11 +252,11 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                 {isOpen && (
                   <div
                     role="menu"
-                    className="absolute left-0 top-full mt-1 min-w-[248px] bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/50 py-1 z-50"
+                    className="dialog-enter absolute left-0 top-full mt-1.5 min-w-[252px] bg-[#1e232f] border border-[#2f3749] rounded-lg shadow-xl shadow-black/55 py-1.5 z-50"
                   >
                     {menus[menuName].map((item, idx) =>
                       item.divider ? (
-                        <div key={`div-${idx}`} className="my-1 border-t border-[#2d3444]" />
+                        <div key={`div-${idx}`} className="my-1.5 border-t border-[#2a3142]" />
                       ) : (
                         <button
                           key={item.label}
@@ -265,11 +267,11 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                             setOpenMenu(null);
                             item.action?.();
                           }}
-                          className="w-full px-3 py-1.5 text-left text-[12px] flex items-center justify-between gap-4 text-[#e5e9f0] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
+                          className="w-full px-3 py-1.5 text-left text-[12px] flex items-center justify-between gap-4 text-[#e6eaf2] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
                         >
                           <span className="truncate">{item.label}</span>
                           {item.shortcut && (
-                            <span className="font-mono text-[11px] text-[#8c96a8] shrink-0">
+                            <span className="font-mono text-[10.5px] text-[#7c869c] shrink-0">
                               {item.shortcut}
                             </span>
                           )}
@@ -290,18 +292,18 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
             aria-haspopup="menu"
             aria-expanded={openMenu === '__mobile__'}
             aria-label="Open menu"
-            className="px-2 py-1 text-[12px] font-medium rounded text-[#c3cad6] bg-[#212631] border border-[#2d3444] hover:text-[#fbbf24] whitespace-nowrap"
+            className="px-2.5 py-1 text-[12px] font-medium rounded-md text-[#c8d0de] bg-[#212633] hover:text-[#fbbf24] whitespace-nowrap transition-colors"
           >
             Menu
           </button>
           {openMenu === '__mobile__' && (
             <div
               role="menu"
-              className="absolute left-0 top-full mt-1 w-60 max-h-[70vh] overflow-y-auto studio-scroll bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/60 py-1 z-50"
+              className="dialog-enter absolute left-0 top-full mt-1.5 w-60 max-h-[70vh] overflow-y-auto studio-scroll bg-[#1e232f] border border-[#2f3749] rounded-lg shadow-xl shadow-black/60 py-1.5 z-50"
             >
               {Object.entries(menus).map(([group, items]) => (
-                <div key={group} className="pb-1 mb-1 border-b border-[#2d3444] last:border-b-0 last:mb-0">
-                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8c96a8]">
+                <div key={group} className="pb-1 mb-1 border-b border-[#2a3142] last:border-b-0 last:mb-0">
+                  <div className="px-3 py-1 text-[11px] font-medium text-[#7c869c]">
                     {group}
                   </div>
                   {items
@@ -316,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                           setOpenMenu(null);
                           item.action?.();
                         }}
-                        className="w-full px-3 py-1.5 text-left text-[12px] text-[#e5e9f0] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] truncate"
+                        className="w-full px-3 py-1.5 text-left text-[12px] text-[#e6eaf2] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] truncate"
                       >
                         {item.label}
                       </button>
@@ -328,8 +330,8 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         </div>
       </div>
 
-      {/* Editable project title */}
-      <div className="hidden lg:flex items-center gap-1.5 min-w-0">
+      {/* Center: Truly centered editable project title */}
+      <div className="hidden lg:flex items-center justify-center min-w-0">
         {editingName ? (
           <input
             type="text"
@@ -346,14 +348,14 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                 setEditingName(false);
               }
             }}
-            className="bg-[#111318] border border-[#f59e0b] text-[#e5e9f0] text-[12px] font-medium px-2 py-0.5 rounded w-48 text-center outline-none"
+            className="bg-[#101218] border border-[#f59e0b] text-[#e6eaf2] text-[12px] font-medium px-2.5 py-0.5 rounded-md w-48 text-center outline-none"
           />
         ) : (
           <button
             type="button"
             onClick={() => setEditingName(true)}
             title="Click to rename project"
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-[#212631] transition-colors text-[12px] text-[#e5e9f0] font-medium max-w-[260px]"
+            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-md hover:bg-[#1f2430] transition-colors text-[12px] text-[#d8dde8] hover:text-[#e6eaf2] font-medium max-w-[260px]"
           >
             <span className="truncate">{store.project.name}</span>
             {store.dirty && (
@@ -367,15 +369,27 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
         )}
       </div>
 
-      {/* Undo/Redo + History Popover + Export */}
-      <div className="flex items-center gap-1 shrink-0">
+      {/* Right: Quick search, Undo/Redo/History, Export */}
+      <div className="flex items-center justify-end gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => store.setActiveModal('command')}
+          title="Command Palette (Ctrl+K)"
+          aria-label="Open command palette"
+          className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#1f2430] hover:bg-[#282f3e] text-[#8a94a8] hover:text-[#e6eaf2] text-[11px] transition-colors mr-1"
+        >
+          <Search className="w-3 h-3" />
+          <span className="hidden xl:inline">Search</span>
+          <span className="hidden xl:inline font-mono text-[10px] text-[#687389] pl-0.5">Ctrl+K</span>
+        </button>
+
         <button
           type="button"
           onClick={store.undo}
           disabled={!store.canUndo}
           title={store.undoLabel ? `Undo: ${store.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
           aria-label="Undo"
-          className="p-1.5 rounded text-[#c3cad6] hover:bg-[#212631] hover:text-[#e5e9f0] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
+          className="p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
         >
           <Undo2 className="w-3.5 h-3.5" />
         </button>
@@ -385,7 +399,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           disabled={!store.canRedo}
           title={store.redoLabel ? `Redo: ${store.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
           aria-label="Redo"
-          className="p-1.5 rounded text-[#c3cad6] hover:bg-[#212631] hover:text-[#e5e9f0] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
+          className="p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
@@ -395,18 +409,22 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
             type="button"
             disabled={store.undoLabels.length === 0}
             onClick={() => setHistoryOpen((v) => !v)}
-            title="Edit History"
+            title="Undo History"
             aria-label="Edit history"
-            className="p-1.5 rounded text-[#8c96a8] hover:bg-[#212631] hover:text-[#fbbf24] disabled:text-[#4b5466] disabled:hover:bg-transparent transition-colors"
+            className={`p-1.5 rounded-md transition-colors disabled:text-[#424a5c] disabled:hover:bg-transparent ${
+              historyOpen
+                ? 'bg-[#262c3a] text-[#fbbf24]'
+                : 'text-[#8a94a8] hover:bg-[#232938] hover:text-[#e6eaf2]'
+            }`}
           >
             <History className="w-3.5 h-3.5" />
           </button>
           {historyOpen && (
-            <div className="absolute right-0 top-full mt-1 w-48 bg-[#212631] border border-[#2d3444] rounded-md shadow-xl shadow-black/60 py-1 z-50">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8c96a8] border-b border-[#2d3444]">
+            <div className="dialog-enter absolute right-0 top-full mt-1.5 w-52 bg-[#1e232f] border border-[#2f3749] rounded-lg shadow-xl shadow-black/60 py-1.5 z-50">
+              <div className="px-3 py-1 text-[11px] font-medium text-[#7c869c] border-b border-[#2a3142]">
                 Undo History
               </div>
-              <div className="max-h-52 overflow-y-auto studio-scroll py-0.5">
+              <div className="max-h-52 overflow-y-auto studio-scroll py-1">
                 {store.undoLabels.map((lbl, idx) => (
                   <button
                     key={`${lbl}-${idx}`}
@@ -415,10 +433,10 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                       store.jumpUndo(idx + 1);
                       setHistoryOpen(false);
                     }}
-                    className="w-full px-2.5 py-1 text-left text-[11.5px] text-[#e5e9f0] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] flex items-center justify-between gap-2"
+                    className="w-full px-3 py-1.5 text-left text-[12px] text-[#e6eaf2] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] flex items-center justify-between gap-2 transition-colors"
                   >
                     <span className="truncate">{lbl}</span>
-                    <span className="font-mono text-[10px] text-[#8c96a8]">-{idx + 1}</span>
+                    <span className="font-mono text-[10px] text-[#7c869c]">−{idx + 1}</span>
                   </button>
                 ))}
               </div>
@@ -426,11 +444,11 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           )}
         </div>
 
-        <div className="w-px h-4 bg-[#2d3444] mx-1" />
+        <div className="w-px h-4 bg-[#262d3b] mx-1" />
         <button
           type="button"
           onClick={() => store.setActiveModal('export')}
-          className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors whitespace-nowrap shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors whitespace-nowrap shrink-0 shadow-sm"
         >
           <Download className="w-3.5 h-3.5" />
           Export

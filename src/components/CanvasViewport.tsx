@@ -94,6 +94,19 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     const [hoverPx, setHoverPx] = useState<Point | null>(null);
     const [isPanning, setIsPanning] = useState(false);
     const [dragOver, setDragOver] = useState(false);
+    const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
+    const zoomMenuRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+      if (!zoomMenuOpen) return;
+      const close = (e: MouseEvent) => {
+        if (zoomMenuRef.current && !zoomMenuRef.current.contains(e.target as Node)) {
+          setZoomMenuOpen(false);
+        }
+      };
+      window.addEventListener('mousedown', close);
+      return () => window.removeEventListener('mousedown', close);
+    }, [zoomMenuOpen]);
 
     const strokeRef = useRef<StrokeState | null>(null);
     const previewBufferRef = useRef<Uint8ClampedArray | null>(null);
@@ -213,8 +226,18 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
 
-      // Backdrop
-      ctx.fillStyle = '#111318';
+      // Soft radial studio desk backdrop
+      const deskGrad = ctx.createRadialGradient(
+        viewportSize.w * 0.5,
+        viewportSize.h * 0.48,
+        Math.min(viewportSize.w, viewportSize.h) * 0.08,
+        viewportSize.w * 0.5,
+        viewportSize.h * 0.5,
+        Math.max(viewportSize.w, viewportSize.h) * 0.72,
+      );
+      deskGrad.addColorStop(0, '#171b25');
+      deskGrad.addColorStop(1, '#0d0f15');
+      ctx.fillStyle = deskGrad;
       ctx.fillRect(0, 0, viewportSize.w, viewportSize.h);
 
       const { ox, oy, spriteW, spriteH, rOff } = getOrigin();
@@ -1187,9 +1210,9 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         </div>
 
         {/* Slim Bottom Status Bar */}
-        <footer className="h-7 shrink-0 bg-[#191c24] border-t border-[#2d3444] px-3 flex items-center justify-between gap-3 text-[11px] text-[#8c96a8] select-none overflow-hidden">
-          <div className="flex items-center gap-2.5 min-w-0 font-mono tabular-nums">
-            <span className="min-w-[54px]" data-testid="status-coords">
+        <footer className="h-7 shrink-0 bg-[#171a22] border-t border-[#262d3b] px-3 flex items-center justify-between gap-3 text-[11px] text-[#7c869c] select-none overflow-visible relative">
+          <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums">
+            <span className="min-w-[50px] text-[#aeb7c8]" data-testid="status-coords">
               {hoverPx &&
               hoverPx.x >= 0 &&
               hoverPx.x < store.project.width &&
@@ -1198,18 +1221,18 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
                 ? `${hoverPx.x}, ${hoverPx.y}`
                 : '—, —'}
             </span>
-            <span aria-hidden="true" className="text-[#3a4256]">|</span>
+            <span aria-hidden="true" className="text-[#363f54]">·</span>
             <span data-testid="status-dimensions">
               {store.project.width}×{store.project.height}
             </span>
-            <span aria-hidden="true" className="text-[#3a4256] hidden xl:inline">|</span>
-            <span className="font-sans text-[#6f798d] truncate hidden xl:inline">
+            <span aria-hidden="true" className="text-[#363f54] hidden xl:inline">·</span>
+            <span className="font-sans text-[#687389] truncate hidden xl:inline">
               {TOOL_HINTS[store.activeTool]}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline text-[#8c96a8]">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="hidden sm:inline text-[#7c869c]">
               {store.autoSaveState === 'saving'
                 ? 'Saving...'
                 : store.autoSaveState === 'error'
@@ -1217,25 +1240,63 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
                   : 'Saved locally'}
             </span>
 
-            <span aria-hidden="true" className="text-[#3a4256] hidden sm:inline">|</span>
+            <span aria-hidden="true" className="text-[#363f54] hidden sm:inline">·</span>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5 relative" ref={zoomMenuRef}>
               <button
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => store.setView((v) => ({ ...v, zoom: Math.max(1, Math.floor(v.zoom / 1.25)) }))}
-                className="p-0.5 rounded hover:bg-[#29303e] hover:text-[#e5e9f0]"
+                className="p-0.5 rounded hover:bg-[#232938] hover:text-[#e6eaf2] transition-colors"
               >
                 <Minus className="w-3 h-3" />
               </button>
-              <span className="font-mono tabular-nums text-[#e5e9f0] min-w-[38px] text-center" data-testid="status-zoom">
+              <button
+                type="button"
+                onClick={() => setZoomMenuOpen((v) => !v)}
+                aria-label="Zoom level presets"
+                title="Click for zoom presets"
+                data-testid="status-zoom"
+                className="font-mono tabular-nums text-[#d8dde8] hover:text-[#fbbf24] hover:bg-[#232938] rounded px-1 min-w-[42px] text-center transition-colors"
+              >
                 {store.view.zoom * 100}%
-              </span>
+              </button>
+              {zoomMenuOpen && (
+                <div className="dialog-enter absolute bottom-full right-0 mb-1.5 w-32 bg-[#1e232f] border border-[#2f3749] rounded-lg shadow-xl shadow-black/60 py-1 z-50">
+                  {[1, 2, 4, 8, 12, 16, 24].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => {
+                        store.setView((v) => ({ ...v, zoom: z }));
+                        setZoomMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-1 text-left font-mono text-[11px] flex items-center justify-between hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] ${
+                        store.view.zoom === z ? 'text-[#fbbf24]' : 'text-[#d8dde8]'
+                      }`}
+                    >
+                      <span>{z * 100}%</span>
+                      {store.view.zoom === z && <span aria-hidden="true">•</span>}
+                    </button>
+                  ))}
+                  <div className="my-1 border-t border-[#2a3142]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fitToViewport();
+                      setZoomMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-1 text-left text-[11px] text-[#aeb7c8] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24]"
+                  >
+                    Fit to View (0)
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => store.setView((v) => ({ ...v, zoom: Math.min(48, Math.round(v.zoom * 1.25 + 0.5)) }))}
-                className="p-0.5 rounded hover:bg-[#29303e] hover:text-[#e5e9f0]"
+                className="p-0.5 rounded hover:bg-[#232938] hover:text-[#e6eaf2] transition-colors"
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -1244,44 +1305,44 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
                 aria-label="Fit canvas to viewport"
                 title="Fit canvas to viewport (0)"
                 onClick={fitToViewport}
-                className="p-0.5 rounded hover:bg-[#29303e] hover:text-[#fbbf24] ml-0.5"
+                className="p-0.5 rounded hover:bg-[#232938] hover:text-[#fbbf24] ml-0.5 transition-colors"
               >
                 <Maximize2 className="w-3 h-3" />
               </button>
             </div>
 
-            <span aria-hidden="true" className="text-[#3a4256] hidden md:inline">|</span>
+            <span aria-hidden="true" className="text-[#363f54] hidden md:inline">·</span>
 
-            <div className="hidden md:flex items-center gap-2 text-[11px]">
+            <div className="hidden md:flex items-center gap-1.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => {
                   store.setLegalTab('terms');
                   store.setActiveModal('legal');
                 }}
-                className="hover:text-[#e5e9f0] transition-colors"
+                className="hover:text-[#e6eaf2] transition-colors"
               >
                 Terms
               </button>
-              <span aria-hidden="true" className="text-[#3a4256]">·</span>
+              <span aria-hidden="true" className="text-[#363f54]">·</span>
               <button
                 type="button"
                 onClick={() => {
                   store.setLegalTab('privacy');
                   store.setActiveModal('legal');
                 }}
-                className="hover:text-[#e5e9f0] transition-colors"
+                className="hover:text-[#e6eaf2] transition-colors"
               >
                 Privacy
               </button>
-              <span aria-hidden="true" className="text-[#3a4256]">·</span>
+              <span aria-hidden="true" className="text-[#363f54]">·</span>
               <button
                 type="button"
                 onClick={() => {
                   store.setLegalTab('opensource');
                   store.setActiveModal('legal');
                 }}
-                className="hover:text-[#e5e9f0] transition-colors"
+                className="hover:text-[#e6eaf2] transition-colors"
               >
                 MIT
               </button>

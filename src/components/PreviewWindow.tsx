@@ -93,57 +93,71 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({ store }) => {
           : 'checker-bg';
 
   return (
-    <section className="shrink-0 bg-[#191c24] flex flex-col">
-      <div className="px-3 py-1.5 border-b border-[#2d3444] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#8c96a8]">
-            Preview
-          </h2>
+    <section className="shrink-0 bg-[#171a22] flex flex-col">
+      <div className="px-3 py-2 border-b border-[#262d3b] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-[12px] font-medium text-[#b8c0d0]">Preview</h2>
           {activeTag && (
             <button
               type="button"
               onClick={() => store.setActiveTagLoopId(null)}
               title="Stop looping tag"
-              className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#f59e0b]/20 text-[#fbbf24] text-[10px] truncate max-w-[78px]"
+              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#f59e0b]/18 text-[#fbbf24] text-[10px] truncate max-w-[76px]"
             >
               <span className="truncate">{activeTag.name}</span>
               <X className="w-2.5 h-2.5 shrink-0" />
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPreviewPlaying((p) => !p)}
+            disabled={loopLen <= 1}
+            title={previewPlaying && loopLen > 1 ? 'Pause live preview' : 'Play live preview'}
+            aria-label={previewPlaying && loopLen > 1 ? 'Pause live preview' : 'Play live preview'}
+            className={`p-1 rounded transition-colors disabled:opacity-35 ${
+              previewPlaying && loopLen > 1
+                ? 'text-[#34d399] hover:bg-[#232938]'
+                : 'text-[#8a94a8] hover:bg-[#232938] hover:text-[#e6eaf2]'
+            }`}
+          >
+            {previewPlaying && loopLen > 1 ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+          </button>
           <button
             type="button"
             onClick={() => setPreviewTile3x3((v) => !v)}
             title="Toggle 3×3 tiled preview"
             aria-label="Toggle 3x3 tiled preview"
             aria-pressed={previewTile3x3}
-            className={`p-0.5 rounded transition-colors ${
-              previewTile3x3 ? 'bg-[#29303e] text-[#fbbf24]' : 'text-[#8c96a8] hover:text-[#e5e9f0]'
+            className={`p-1 rounded transition-colors ${
+              previewTile3x3 ? 'bg-[#f59e0b]/18 text-[#fbbf24]' : 'text-[#8a94a8] hover:bg-[#232938] hover:text-[#e6eaf2]'
             }`}
           >
             <LayoutGrid className="w-3 h-3" />
           </button>
-          {([1, 2, 4] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => store.setView((v) => ({ ...v, previewScale: s }))}
-              className={`px-1.5 py-0.5 rounded font-mono text-[10px] transition-colors ${
-                store.view.previewScale === s
-                  ? 'bg-[#29303e] text-[#fbbf24]'
-                  : 'text-[#8c96a8] hover:text-[#e5e9f0]'
-              }`}
-            >
-              {s}x
-            </button>
-          ))}
+          <div className="flex items-center bg-[#12151d] rounded p-0.5 ml-0.5">
+            {([1, 2, 4] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => store.setView((v) => ({ ...v, previewScale: s }))}
+                className={`px-1.5 py-0.5 rounded font-mono text-[10px] transition-colors ${
+                  store.view.previewScale === s
+                    ? 'bg-[#282f40] text-[#fbbf24]'
+                    : 'text-[#7c869c] hover:text-[#e6eaf2]'
+                }`}
+              >
+                {s}x
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="p-2.5 flex flex-col gap-2">
+      <div className="p-2.5 flex flex-col gap-1.5">
         <div
-          className={`h-36 rounded border border-[#2d3444] ${bgClass} flex items-center justify-center overflow-hidden p-2`}
+          className={`h-[118px] rounded-md ring-1 ring-inset ring-white/[0.06] ${bgClass} flex items-center justify-center overflow-hidden p-2`}
           style={store.view.canvasBgMode === 'solid' ? { backgroundColor: store.view.canvasBgColor } : undefined}
         >
           <canvas
@@ -153,21 +167,8 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({ store }) => {
           />
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-[#8c96a8]">
-          <button
-            type="button"
-            onClick={() => setPreviewPlaying((p) => !p)}
-            disabled={loopLen <= 1}
-            className={`flex items-center gap-1.5 px-2 py-0.5 rounded border transition-colors ${
-              previewPlaying && loopLen > 1
-                ? 'border-[#10b981]/60 bg-[#10b981]/15 text-[#34d399]'
-                : 'border-[#2d3444] bg-[#212631] text-[#c3cad6] hover:text-[#e5e9f0]'
-            } disabled:opacity-40`}
-          >
-            {previewPlaying && loopLen > 1 ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{previewPlaying && loopLen > 1 ? 'Live' : 'Paused'}</span>
-          </button>
-
+        <div className="flex items-center justify-between text-[11px] text-[#7c869c] px-0.5">
+          <span>{store.isPlaying ? 'Synced to timeline' : previewPlaying && loopLen > 1 ? 'Looping preview' : 'Paused'}</span>
           <span className="font-mono tabular-nums">
             F{effectiveFrameIdx + 1}/{store.project.frames.length} · {avgFps} fps
           </span>

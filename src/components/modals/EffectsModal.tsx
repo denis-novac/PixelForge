@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { Blend, X } from 'lucide-react';
 import { bufferToCanvas, createEmptyBuffer } from '../../engine/compositor';
 import { applyDropShadow, applyOutline, replaceColorGlobal } from '../../engine/effects';
 import type { EditorStore } from '../../store/useEditorStore';
@@ -145,15 +145,15 @@ export const EffectsModal: React.FC<EffectsModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-2xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
+      <div className="dialog-enter w-full max-w-2xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#fbbf24]" />
-            <h2 id="effects-modal-title" className="font-semibold text-[#e5e9f0] text-[14px]">
+            <Blend className="w-4 h-4 text-[#fbbf24]" />
+            <h2 id="effects-modal-title" className="font-semibold text-[#e6eaf2] text-[14px]">
               Pixel Effects
             </h2>
-            <span className="font-mono text-[11px] text-[#8c96a8]">
-              · Layer: {store.activeLayer.name}
+            <span className="text-[12px] text-[#7c869c]">
+              · {store.activeLayer.name}
             </span>
           </div>
           <button
@@ -517,9 +517,9 @@ export const EffectsModal: React.FC<EffectsModalProps> = ({ store }) => {
           <button
             type="button"
             onClick={handleApply}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors"
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Blend className="w-3.5 h-3.5" />
             Apply Effect
           </button>
         </div>

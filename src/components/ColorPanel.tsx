@@ -8,9 +8,19 @@ interface ColorPanelProps {
   store: EditorStore;
 }
 
+const MAX_RECENT_COLORS = 8;
+
 export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
   const [target, setTarget] = useState<'primary' | 'secondary'>('primary');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [recentColors, setRecentColors] = useState<string[]>([
+    '#feae34',
+    '#e43b44',
+    '#c0cbdc',
+    '#5a6988',
+    '#181425',
+    '#fee761',
+  ]);
   const activeColor = target === 'primary' ? store.primaryColor : store.secondaryColor;
   const effectiveHex = activeColor === 'transparent' ? '#000000' : activeColor;
   const rgb = hexToRgba(effectiveHex, 255);
@@ -25,6 +35,20 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
     setHsv(rgbToHsv(c.r, c.g, c.b));
     setHexDraft(activeColor);
   }, [activeColor]);
+
+  // Record settled primary colors into Recent Colors strip
+  useEffect(() => {
+    const color = store.primaryColor;
+    if (color === 'transparent') return;
+    const timer = window.setTimeout(() => {
+      const lower = color.toLowerCase();
+      setRecentColors((prev) => {
+        if (prev[0] === lower) return prev;
+        return [lower, ...prev.filter((c) => c !== lower)].slice(0, MAX_RECENT_COLORS);
+      });
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [store.primaryColor]);
 
   useEffect(() => {
     const canvas = svCanvasRef.current;
@@ -83,18 +107,16 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
   );
 
   return (
-    <section className="flex flex-col border-b border-[#2d3444] min-h-0 flex-1 overflow-hidden">
-      <div className="px-3 py-2 border-b border-[#2d3444] flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#8c96a8]">
-          Color &amp; Palette
-        </h2>
-        <div className="flex items-center gap-1">
+    <section className="flex flex-col border-b border-[#262d3b] min-h-0 flex-1 overflow-hidden">
+      <div className="px-3 py-2 border-b border-[#262d3b] flex items-center justify-between">
+        <h2 className="text-[12px] font-medium text-[#b8c0d0]">Color &amp; Palette</h2>
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={store.extractPaletteFromSprite}
             title="Extract palette from sprite colors"
             aria-label="Extract palette from sprite"
-            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#fbbf24] transition-colors"
+            className="p-1 rounded-md text-[#7c869c] hover:bg-[#232938] hover:text-[#fbbf24] transition-colors"
           >
             <Pipette className="w-3.5 h-3.5" />
           </button>
@@ -106,7 +128,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             }}
             title="Replace color across sprite"
             aria-label="Replace color across sprite"
-            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#fbbf24] transition-colors"
+            className="p-1 rounded-md text-[#7c869c] hover:bg-[#232938] hover:text-[#fbbf24] transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
           </button>
@@ -119,28 +141,28 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             }}
             title="Swap Primary & Secondary colors (X)"
             aria-label="Swap primary and secondary colors"
-            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0] transition-colors"
+            className="p-1 rounded-md text-[#7c869c] hover:bg-[#232938] hover:text-[#e6eaf2] transition-colors"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="p-3 flex flex-col gap-2.5 overflow-y-auto studio-scroll min-h-0 flex-1">
-        {/* Swatch selector with overlap visual */}
-        <div className="flex items-center gap-2">
+      <div className="px-3 py-2 flex flex-col gap-2 overflow-y-auto studio-scroll min-h-0 flex-1">
+        {/* Primary / Secondary selector + dedicated Transparent swatch (keeps palette grid clean!) */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTarget('primary')}
             aria-label="Edit primary color"
-            className={`flex-1 h-8 rounded border flex items-center gap-2 px-1.5 transition-colors ${
+            className={`flex-1 h-8 rounded-md flex items-center gap-2 px-2 transition-colors ${
               target === 'primary'
-                ? 'border-[#f59e0b] bg-[#212631]'
-                : 'border-[#2d3444] bg-[#111318] hover:border-[#4b556e]'
+                ? 'bg-[#232938] ring-1 ring-inset ring-[#f59e0b]/70'
+                : 'bg-[#12151d] hover:bg-[#1e232f]'
             }`}
           >
             <span
-              className={`w-5 h-5 rounded-sm border border-black/40 shrink-0 ${
+              className={`w-4 h-4 rounded-[3px] shadow-sm ring-1 ring-black/40 shrink-0 ${
                 store.primaryColor === 'transparent' ? 'checker-bg-sm' : ''
               }`}
               style={
@@ -149,21 +171,21 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                   : { backgroundColor: store.primaryColor }
               }
             />
-            <span className="text-[11px] text-[#e5e9f0] truncate">Primary</span>
+            <span className="text-[11px] font-medium text-[#e6eaf2] truncate">Primary</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTarget('secondary')}
             aria-label="Edit secondary color"
-            className={`flex-1 h-8 rounded border flex items-center gap-2 px-1.5 transition-colors ${
+            className={`flex-1 h-8 rounded-md flex items-center gap-2 px-2 transition-colors ${
               target === 'secondary'
-                ? 'border-[#f59e0b] bg-[#212631]'
-                : 'border-[#2d3444] bg-[#111318] hover:border-[#4b556e]'
+                ? 'bg-[#232938] ring-1 ring-inset ring-[#f59e0b]/70'
+                : 'bg-[#12151d] hover:bg-[#1e232f]'
             }`}
           >
             <span
-              className={`w-5 h-5 rounded-sm border border-black/40 shrink-0 ${
+              className={`w-4 h-4 rounded-[3px] shadow-sm ring-1 ring-black/40 shrink-0 ${
                 store.secondaryColor === 'transparent' ? 'checker-bg-sm' : ''
               }`}
               style={
@@ -172,19 +194,35 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                   : { backgroundColor: store.secondaryColor }
               }
             />
-            <span className="text-[11px] text-[#e5e9f0] truncate">
+            <span className="text-[11px] font-medium text-[#d8dde8] truncate">
               {store.secondaryColor === 'transparent' ? 'Erase' : 'Secondary'}
             </span>
           </button>
+
+          <button
+            type="button"
+            title="Set Transparent / Erase (left: primary · right: secondary)"
+            aria-label="Transparent color swatch"
+            onClick={() => store.setPrimaryColor('transparent')}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              store.setSecondaryColor('transparent');
+            }}
+            className={`w-8 h-8 rounded-md checker-bg-sm shrink-0 transition-all ${
+              store.primaryColor === 'transparent'
+                ? 'ring-2 ring-[#f59e0b]'
+                : 'ring-1 ring-inset ring-white/10 hover:ring-white/35'
+            }`}
+          />
         </div>
 
         {/* HSV Saturation / Value square */}
-        <div className="relative w-full h-28 shrink-0">
-          <div className="w-full h-full rounded overflow-hidden border border-[#2d3444] cursor-crosshair">
+        <div className="relative w-full h-[88px] shrink-0">
+          <div className="w-full h-full rounded-md overflow-hidden ring-1 ring-inset ring-white/10 cursor-crosshair">
             <canvas
               ref={svCanvasRef}
               width={200}
-              height={112}
+              height={88}
               className="w-full h-full block"
               style={{ imageRendering: 'auto' }}
               onPointerDown={(e) => {
@@ -203,7 +241,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             />
           </div>
           <span
-            className="pointer-events-none absolute w-3 h-3 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.8)] -translate-x-1/2 -translate-y-1/2"
+            className="pointer-events-none absolute w-3 h-3 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.85)] -translate-x-1/2 -translate-y-1/2"
             style={{
               left: `${hsv.s}%`,
               top: `${100 - hsv.v}%`,
@@ -211,7 +249,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
           />
         </div>
 
-        {/* Hue slider */}
+        {/* Custom Hue slider */}
         <input
           type="range"
           min={0}
@@ -227,17 +265,13 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             setHexDraft(hex);
             applyColorHex(hex);
           }}
-          className="w-full h-3 rounded-sm appearance-none cursor-pointer border border-[#2d3444]"
-          style={{
-            background:
-              'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
-          }}
+          className="hue-slider w-full"
         />
 
         {/* Hex + RGB numeric inputs */}
-        <div className="grid grid-cols-[1.85fr_1fr_1fr_1fr] gap-1">
+        <div className="grid grid-cols-[1.85fr_1fr_1fr_1fr] gap-1.5">
           <label className="flex flex-col gap-0.5">
-            <span className="text-[10px] text-[#8c96a8]">Hex</span>
+            <span className="text-[10px] text-[#7c869c]">Hex</span>
             <input
               type="text"
               value={hexDraft}
@@ -248,12 +282,12 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                 if (norm) applyColorHex(norm);
               }}
               onBlur={() => setHexDraft(effectiveHex)}
-              className="w-full bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono text-[11px] text-[#e5e9f0] uppercase"
+              className="w-full bg-[#12151d] hover:bg-[#181c26] rounded-md px-2 py-1 font-mono text-[11px] text-[#e6eaf2] uppercase outline-none focus:ring-1 focus:ring-[#f59e0b]"
             />
           </label>
           {(['r', 'g', 'b'] as const).map((ch) => (
             <label key={ch} className="flex flex-col gap-0.5">
-              <span className="text-[10px] text-[#8c96a8] uppercase">{ch}</span>
+              <span className="text-[10px] text-[#7c869c] uppercase">{ch}</span>
               <input
                 type="number"
                 min={0}
@@ -267,14 +301,40 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                   setHexDraft(hex);
                   applyColorHex(hex);
                 }}
-                className="w-full bg-[#111318] border border-[#2d3444] rounded px-0.5 py-0.5 font-mono tabular-nums text-[11px] text-[#e5e9f0] text-center"
+                className="w-full bg-[#12151d] hover:bg-[#181c26] rounded-md px-0.5 py-1 font-mono tabular-nums text-[11px] text-[#e6eaf2] text-center outline-none focus:ring-1 focus:ring-[#f59e0b]"
               />
             </label>
           ))}
         </div>
 
+        {/* Recent Colors Strip */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[10.5px] text-[#7c869c] shrink-0">Recent</span>
+          <div className="flex items-center gap-1 flex-1 justify-end">
+            {recentColors.map((hex) => (
+              <button
+                key={`recent-${hex}`}
+                type="button"
+                title={`${hex.toUpperCase()} (Left: Primary · Right: Secondary)`}
+                aria-label={`Recent color ${hex}`}
+                onClick={() => store.setPrimaryColor(hex)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  store.setSecondaryColor(hex);
+                }}
+                style={{ backgroundColor: hex }}
+                className={`w-4 h-4 rounded-[3px] transition-transform hover:scale-110 ${
+                  store.primaryColor.toLowerCase() === hex
+                    ? 'ring-1.5 ring-white'
+                    : 'ring-1 ring-inset ring-black/35'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
         {/* Palette preset + Import/Export */}
-        <div className="flex items-center gap-1 pt-1 border-t border-[#2d3444]">
+        <div className="flex items-center gap-1.5 pt-1.5 border-t border-[#262d3b]">
           <select
             aria-label="Load palette preset"
             defaultValue=""
@@ -284,7 +344,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                 e.target.value = '';
               }
             }}
-            className="flex-1 min-w-0 bg-[#111318] border border-[#2d3444] rounded px-1.5 py-1 text-[11px] text-[#c3cad6]"
+            className="flex-1 min-w-0 bg-[#12151d] hover:bg-[#1e232f] rounded-md px-2 py-1 text-[11px] text-[#c8d0de] outline-none cursor-pointer"
           >
             <option value="">Load Preset...</option>
             {BUILTIN_PALETTES.map((p) => (
@@ -298,7 +358,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             onClick={() => void store.importPaletteFile()}
             title="Import Palette (.hex, .gpl, .png)"
             aria-label="Import palette"
-            className="p-1 rounded border border-[#2d3444] bg-[#212631] text-[#c3cad6] hover:text-[#fbbf24] transition-colors"
+            className="p-1.5 rounded-md bg-[#12151d] hover:bg-[#232938] text-[#aeb7c8] hover:text-[#fbbf24] transition-colors"
           >
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
@@ -307,29 +367,14 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             onClick={() => store.setActiveModal('export')}
             title="Export Palette (.hex, .gpl, .png)"
             aria-label="Export palette"
-            className="p-1 rounded border border-[#2d3444] bg-[#212631] text-[#c3cad6] hover:text-[#fbbf24] transition-colors"
+            className="p-1.5 rounded-md bg-[#12151d] hover:bg-[#232938] text-[#aeb7c8] hover:text-[#fbbf24] transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Palette swatches grid with drag-and-drop reordering */}
-        <div className="grid grid-cols-8 gap-0.5 p-1 bg-[#111318] border border-[#2d3444] rounded">
-          <button
-            type="button"
-            title="Transparent / Erase (left: primary · right: secondary)"
-            aria-label="Transparent color swatch"
-            onClick={() => store.setPrimaryColor('transparent')}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              store.setSecondaryColor('transparent');
-            }}
-            className={`aspect-square rounded-[2px] checker-bg-sm border ${
-              store.primaryColor === 'transparent'
-                ? 'border-[#fbbf24] ring-1 ring-[#fbbf24]'
-                : 'border-black/40 hover:border-white/60'
-            }`}
-          />
+        {/* Clean 8-column Palette Swatches (zero orphan transparent tile!) */}
+        <div className="grid grid-cols-8 gap-1 p-1.5 bg-[#12151d] rounded-md">
           {store.project.palette.map((color, idx) => {
             const isPrimary = store.primaryColor.toLowerCase() === color.toLowerCase();
             const isSecondary = store.secondaryColor.toLowerCase() === color.toLowerCase();
@@ -355,26 +400,26 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
                   store.setSecondaryColor(color);
                 }}
                 style={{ backgroundColor: color }}
-                className={`aspect-square rounded-[2px] border transition-transform cursor-grab active:cursor-grabbing ${
+                className={`aspect-square rounded-[3px] transition-transform cursor-grab active:cursor-grabbing ${
                   isPrimary
-                    ? 'border-white ring-1 ring-[#f59e0b] scale-105 z-10'
+                    ? 'ring-2 ring-white shadow-md scale-105 z-10'
                     : isSecondary
-                      ? 'border-[#10b981] ring-1 ring-[#10b981]'
-                      : 'border-black/30 hover:border-white/70'
+                      ? 'ring-2 ring-[#10b981]'
+                      : 'ring-1 ring-inset ring-black/25 hover:scale-105 hover:ring-white/60'
                 }`}
               />
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               if (activeColor !== 'transparent') store.addPaletteColor(activeColor);
             }}
             disabled={activeColor === 'transparent'}
-            className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded bg-[#212631] border border-[#2d3444] text-[11px] text-[#e5e9f0] hover:border-[#f59e0b]/70 hover:text-[#fbbf24] disabled:opacity-40 transition-colors"
+            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-md bg-[#1f2430] hover:bg-[#282f40] text-[11px] font-medium text-[#e6eaf2] hover:text-[#fbbf24] disabled:opacity-40 transition-colors"
           >
             <Plus className="w-3 h-3" />
             Add Color
@@ -387,9 +432,9 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
             }}
             title="Remove selected swatch from palette"
             aria-label="Delete selected swatch"
-            className="p-1.5 rounded bg-[#212631] border border-[#2d3444] text-[#8c96a8] hover:text-[#ef4444] hover:border-[#ef4444]/50 disabled:opacity-35 transition-colors"
+            className="p-1.5 rounded-md bg-[#1f2430] hover:bg-[#2c1f24] text-[#8a94a8] hover:text-[#ef4444] disabled:opacity-35 transition-colors"
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

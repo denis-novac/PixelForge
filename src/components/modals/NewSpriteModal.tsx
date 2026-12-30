@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderOpen, ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
+import { FolderOpen, ImagePlus, LayoutTemplate, Trash2, X } from 'lucide-react';
 import { bufferToCanvas, compositeFrame } from '../../engine/compositor';
 import { STARTER_TEMPLATES, type SpriteTemplate } from '../../engine/templates';
 import type { EditorStore } from '../../store/useEditorStore';
@@ -60,16 +60,16 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-3xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
-          <h2 id="new-sprite-title" className="font-semibold text-[#e5e9f0] text-[14px]">
+      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
+          <h2 id="new-sprite-title" className="font-semibold text-[#e6eaf2] text-[14px]">
             New Sprite / Open Project
           </h2>
           <button
             type="button"
             aria-label="Close modal"
             onClick={() => store.setActiveModal(null)}
-            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+            className="p-1 rounded-md text-[#8a94a8] hover:bg-[#293040] hover:text-[#e6eaf2]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -77,10 +77,10 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
 
         <div className="overflow-y-auto studio-scroll">
           {/* Curated Starter Templates */}
-          <div className="px-4 pt-3.5 pb-3 border-b border-[#2d3444] bg-[#161922]">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#fbbf24] mb-2">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Start from a Curated Template</span>
+          <div className="px-4 pt-3.5 pb-3.5 border-b border-[#262d3b] bg-[#151821]">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#d8dde8] mb-2">
+              <LayoutTemplate className="w-3.5 h-3.5 text-[#fbbf24]" />
+              <span>Start from a Template</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
               {STARTER_TEMPLATES.map((tpl) => (

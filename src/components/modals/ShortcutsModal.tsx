@@ -41,6 +41,7 @@ const GROUPS = [
       ['Arrow Keys', 'Nudge layer or selection 1px'],
       [', / .', 'Previous / next frame'],
       ['Enter', 'Play / pause animation'],
+      ['Ctrl+K', 'Command palette (quick search)'],
       ['Ctrl+S', 'Save project locally'],
       ['Ctrl+E', 'Open export dialog'],
     ],

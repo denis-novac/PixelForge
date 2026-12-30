@@ -275,8 +275,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-3xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
+      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <h2 id="export-modal-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             Export Sprite &amp; Assets
           </h2>
@@ -580,9 +580,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
           </div>
         </div>
 
-        <div className="px-4 py-3 bg-[#212631] border-t border-[#2d3444] flex items-center justify-between gap-2">
-          <div className="text-[11px] text-[#8c96a8] font-mono tabular-nums">
-            {estimatedBytes !== null ? `Est. size: ${formatBytes(estimatedBytes)}` : 'Calculating size...'}
+        <div className="px-4 py-3 bg-[#1f2430] border-t border-[#2a3142] flex items-center justify-between gap-2">
+          <div className="text-[11px] text-[#7c869c]">
+            Exported locally in your browser · no uploads
           </div>
           <div className="flex items-center gap-2">
             <button
