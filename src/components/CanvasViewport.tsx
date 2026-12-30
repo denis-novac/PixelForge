@@ -156,8 +156,10 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       const rect = el.getBoundingClientRect();
       const rulerOffset = store.view.showRulers ? RULER_SIZE : 0;
       const mult = store.view.tilePreview3x3 ? 3 : 1;
-      const availW = Math.max(120, rect.width - rulerOffset - 64);
-      const availH = Math.max(120, rect.height - rulerOffset - 64);
+      const padX = rect.width < 520 ? 24 : 64;
+      const padY = rect.height < 520 ? 24 : 64;
+      const availW = Math.max(120, rect.width - rulerOffset - padX);
+      const availH = Math.max(120, rect.height - rulerOffset - padY);
       const ideal = Math.floor(
         Math.min(availW / (store.project.width * mult), availH / (store.project.height * mult)),
       );
@@ -167,10 +169,14 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
 
     useImperativeHandle(ref, () => ({ fitToViewport }), [fitToViewport]);
 
-    const autoFitDoneRef = useRef(false);
+    const autoFitSizeRef = useRef<{ w: number; h: number } | null>(null);
     useEffect(() => {
-      if (!autoFitDoneRef.current && viewportSize.w > 100 && viewportSize.h > 100) {
-        autoFitDoneRef.current = true;
+      if (viewportSize.w <= 100 || viewportSize.h <= 100) return;
+      const prev = autoFitSizeRef.current;
+      const majorResize =
+        !prev || Math.abs(prev.w - viewportSize.w) > 100 || Math.abs(prev.h - viewportSize.h) > 160;
+      if (majorResize && !strokeRef.current) {
+        autoFitSizeRef.current = { w: viewportSize.w, h: viewportSize.h };
         fitToViewport();
       }
     }, [viewportSize, fitToViewport]);
@@ -1210,9 +1216,9 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         </div>
 
         {/* Slim Bottom Status Bar */}
-        <footer className="h-7 shrink-0 bg-[#171a22] border-t border-[#262d3b] px-3 flex items-center justify-between gap-3 text-[11px] text-[#7c869c] select-none overflow-visible relative">
-          <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums">
-            <span className="min-w-[50px] text-[#aeb7c8]" data-testid="status-coords">
+        <footer className="h-6 md:h-7 shrink-0 bg-[#171a22] border-t border-[#262d3b] px-2.5 md:px-3 flex items-center justify-between gap-2 md:gap-3 text-[11px] text-[#7c869c] select-none overflow-visible relative">
+          <div className="flex items-center gap-1.5 md:gap-2 min-w-0 font-mono tabular-nums">
+            <span className="min-w-[32px] md:min-w-[50px] text-[#aeb7c8]" data-testid="status-coords">
               {hoverPx &&
               hoverPx.x >= 0 &&
               hoverPx.x < store.project.width &&

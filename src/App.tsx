@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Palette } from 'lucide-react';
+import { Palette, X } from 'lucide-react';
 import { CanvasViewport, type CanvasViewportHandle } from './components/CanvasViewport';
 import { ColorPanel } from './components/ColorPanel';
 import { Header } from './components/Header';
@@ -10,6 +10,7 @@ import { LegalModal } from './components/modals/LegalModal';
 import { NewSpriteModal } from './components/modals/NewSpriteModal';
 import { ResizeModal } from './components/modals/ResizeModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
+import { MobileWorkspaceControls } from './components/MobileWorkspaceControls';
 import { OptionsBar } from './components/OptionsBar';
 import { PreviewWindow } from './components/PreviewWindow';
 import { Timeline } from './components/Timeline';
@@ -197,7 +198,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#101218] text-[#e6eaf2]">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#101218] text-[#e6eaf2]">
       <Header store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
       <OptionsBar store={store} />
 
@@ -235,26 +236,56 @@ export default function App() {
           <PreviewWindow store={store} />
         </aside>
 
-        {/* Mobile palette toggle button */}
+        {/* Tablet palette toggle button (md to < lg only; phones use bottom bar) */}
         <button
           type="button"
           onClick={() => setMobilePaletteOpen((v) => !v)}
           aria-label="Toggle color and preview panel"
-          className="lg:hidden absolute top-7 right-2 z-30 p-2 rounded-lg bg-[#1c202a]/95 border border-[#2f3749] text-[#fbbf24] shadow-lg"
+          className="hidden md:flex lg:hidden absolute top-7 right-2.5 z-30 p-2 rounded-lg bg-[#1c202a]/95 border border-[#2f3749] text-[#fbbf24] shadow-lg hover:bg-[#252b3b] transition-colors"
         >
           <Palette className="w-4 h-4" />
         </button>
 
         {mobilePaletteOpen && (
-          <div className="dialog-enter lg:hidden absolute inset-y-0 right-0 z-30 w-[268px] bg-[#171a22] border-l border-[#262d3b] shadow-2xl flex flex-col min-h-0">
-            <ColorPanel store={store} />
-            <PreviewWindow store={store} />
+          <div className="hidden md:flex lg:hidden absolute inset-0 z-30 justify-end">
+            <button
+              type="button"
+              aria-label="Close color and preview drawer"
+              onClick={() => setMobilePaletteOpen(false)}
+              className="flex-1 bg-black/45 cursor-default"
+            />
+            <div className="dialog-enter relative w-[292px] max-w-[85vw] bg-[#171a22] border-l border-[#2f3749] shadow-2xl flex flex-col min-h-0 overflow-hidden">
+              <div className="px-3 py-1.5 border-b border-[#262d3b] bg-[#1c202a] flex items-center justify-between shrink-0">
+                <span className="text-[12px] font-semibold text-[#d8dde8]">Color & Preview</span>
+                <button
+                  type="button"
+                  onClick={() => setMobilePaletteOpen(false)}
+                  aria-label="Close drawer"
+                  className="p-1 rounded-md text-[#8a94a8] hover:bg-[#282f3e] hover:text-[#e6eaf2]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col overflow-y-auto studio-scroll">
+                <ColorPanel store={store} />
+                <PreviewWindow store={store} />
+              </div>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Bottom Collapsible Timeline & Layers Matrix */}
-      <Timeline store={store} />
+      {/* Bottom Collapsible Timeline & Layers Matrix (Tablet & Desktop) */}
+      <div className="hidden md:flex shrink-0 flex-col">
+        <Timeline store={store} />
+      </div>
+
+      {/* Ergonomic Thumb Bar & Slide-Up Sheets (Phones < md) */}
+      <MobileWorkspaceControls
+        store={store}
+        onFitView={() => canvasRef.current?.fitToViewport()}
+        onSwapColors={swapColors}
+      />
 
       {/* Active Modal */}
       {store.activeModal === 'command' && (
@@ -272,7 +303,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`dialog-enter fixed bottom-10 right-4 z-50 px-3 py-1.5 rounded-lg border shadow-xl text-[12px] font-medium flex items-center gap-2.5 ${
+          className={`dialog-enter fixed bottom-[68px] md:bottom-10 left-3 right-3 sm:left-auto sm:right-4 z-50 px-3 py-2 md:py-1.5 rounded-lg border shadow-xl text-[12px] font-medium flex items-center justify-between sm:justify-start gap-2.5 ${
             store.toast.tone === 'error'
               ? 'bg-[#2a181c] border-[#ef4444]/55 text-[#fecaca]'
               : store.toast.tone === 'success'
@@ -280,12 +311,12 @@ export default function App() {
                 : 'bg-[#1f2430] border-[#323b4f] text-[#e6eaf2]'
           }`}
         >
-          <span>{store.toast.text}</span>
+          <span className="truncate">{store.toast.text}</span>
           {store.toast.canUndo && (
             <button
               type="button"
               onClick={() => store.undo()}
-              className="px-1.5 py-0.5 rounded bg-[#f59e0b]/20 hover:bg-[#f59e0b]/35 text-[#fbbf24] font-semibold text-[11px] transition-colors"
+              className="px-2 md:px-1.5 py-0.5 rounded bg-[#f59e0b]/20 hover:bg-[#f59e0b]/35 text-[#fbbf24] font-semibold text-[11px] shrink-0 transition-colors"
             >
               Undo
             </button>

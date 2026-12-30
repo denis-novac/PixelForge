@@ -211,10 +211,10 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
   };
 
   return (
-    <header className="h-10 shrink-0 bg-[#171a22] border-b border-[#262d3b] px-3 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-3 select-none z-40">
+    <header className="h-10 shrink-0 bg-[#171a22] border-b border-[#262d3b] px-2 sm:px-3 flex items-center justify-between lg:grid lg:grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-3 select-none z-40">
       {/* Left: Brand mark + Menus */}
-      <div className="flex items-center gap-2.5 min-w-0" ref={navRef}>
-        <div className="flex items-center gap-2 shrink-0 pr-2.5 border-r border-[#262d3b]">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0" ref={navRef}>
+        <div className="flex items-center gap-2 shrink-0 pr-1.5 sm:pr-2.5 border-r border-[#262d3b]">
           <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0">
             <rect x="0" y="0" width="16" height="16" rx="3" fill="#232836" />
             <rect x="3" y="3" width="4" height="4" fill="#f59e0b" />
@@ -292,18 +292,18 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
             aria-haspopup="menu"
             aria-expanded={openMenu === '__mobile__'}
             aria-label="Open menu"
-            className="px-2.5 py-1 text-[12px] font-medium rounded-md text-[#c8d0de] bg-[#212633] hover:text-[#fbbf24] whitespace-nowrap transition-colors"
+            className="px-2.5 py-1.5 text-[12px] font-medium rounded-md text-[#c8d0de] bg-[#212633] hover:text-[#fbbf24] whitespace-nowrap transition-colors"
           >
             Menu
           </button>
           {openMenu === '__mobile__' && (
             <div
               role="menu"
-              className="dialog-enter absolute left-0 top-full mt-1.5 w-60 max-h-[70vh] overflow-y-auto studio-scroll bg-[#1e232f] border border-[#2f3749] rounded-lg shadow-xl shadow-black/60 py-1.5 z-50"
+              className="dialog-enter fixed left-2 top-11 w-[calc(100vw-16px)] max-w-[280px] max-h-[75dvh] overflow-y-auto studio-scroll bg-[#1e232f] border border-[#2f3749] rounded-xl shadow-2xl shadow-black/70 py-1.5 z-50"
             >
               {Object.entries(menus).map(([group, items]) => (
                 <div key={group} className="pb-1 mb-1 border-b border-[#2a3142] last:border-b-0 last:mb-0">
-                  <div className="px-3 py-1 text-[11px] font-medium text-[#7c869c]">
+                  <div className="px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#7c869c]">
                     {group}
                   </div>
                   {items
@@ -318,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
                           setOpenMenu(null);
                           item.action?.();
                         }}
-                        className="w-full px-3 py-1.5 text-left text-[12px] text-[#e6eaf2] hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] truncate"
+                        className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#e6eaf2] active:bg-[#f59e0b]/20 hover:bg-[#f59e0b]/15 hover:text-[#fbbf24] disabled:text-[#555f73] truncate"
                       >
                         {item.label}
                       </button>
@@ -370,15 +370,15 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       </div>
 
       {/* Right: Quick search, Undo/Redo/History, Export */}
-      <div className="flex items-center justify-end gap-1 shrink-0">
+      <div className="flex items-center justify-end gap-0.5 sm:gap-1 shrink-0">
         <button
           type="button"
           onClick={() => store.setActiveModal('command')}
           title="Command Palette (Ctrl+K)"
           aria-label="Open command palette"
-          className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#1f2430] hover:bg-[#282f3e] text-[#8a94a8] hover:text-[#e6eaf2] text-[11px] transition-colors mr-1"
+          className="flex items-center gap-1.5 p-1.5 sm:px-2 sm:py-1 rounded-md bg-transparent sm:bg-[#1f2430] hover:bg-[#282f3e] text-[#8a94a8] hover:text-[#e6eaf2] text-[11px] transition-colors sm:mr-1"
         >
-          <Search className="w-3 h-3" />
+          <Search className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
           <span className="hidden xl:inline">Search</span>
           <span className="hidden xl:inline font-mono text-[10px] text-[#687389] pl-0.5">Ctrl+K</span>
         </button>
@@ -389,9 +389,9 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           disabled={!store.canUndo}
           title={store.undoLabel ? `Undo: ${store.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
           aria-label="Undo"
-          className="p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
+          className="p-2 sm:p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
         >
-          <Undo2 className="w-3.5 h-3.5" />
+          <Undo2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
         <button
           type="button"
@@ -399,9 +399,9 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           disabled={!store.canRedo}
           title={store.redoLabel ? `Redo: ${store.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
           aria-label="Redo"
-          className="p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
+          className="p-2 sm:p-1.5 rounded-md text-[#b8c0d0] hover:bg-[#232938] hover:text-[#e6eaf2] disabled:text-[#424a5c] disabled:hover:bg-transparent transition-colors"
         >
-          <Redo2 className="w-3.5 h-3.5" />
+          <Redo2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
 
         <div className="relative hidden sm:block" ref={historyRef}>
@@ -444,14 +444,15 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           )}
         </div>
 
-        <div className="w-px h-4 bg-[#262d3b] mx-1" />
+        <div className="w-px h-4 bg-[#262d3b] mx-1 hidden sm:block" />
         <button
           type="button"
           onClick={() => store.setActiveModal('export')}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors whitespace-nowrap shrink-0 shadow-sm"
+          aria-label="Export"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors whitespace-nowrap shrink-0 shadow-sm ml-0.5 sm:ml-0"
         >
           <Download className="w-3.5 h-3.5" />
-          Export
+          <span className="hidden min-[380px]:inline">Export</span>
         </button>
       </div>
     </header>

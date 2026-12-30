@@ -5,9 +5,10 @@ import type { EditorStore } from '../store/useEditorStore';
 
 interface PreviewWindowProps {
   store: EditorStore;
+  compactHeader?: boolean;
 }
 
-export const PreviewWindow: React.FC<PreviewWindowProps> = ({ store }) => {
+export const PreviewWindow: React.FC<PreviewWindowProps> = ({ store, compactHeader = false }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [previewPlaying, setPreviewPlaying] = useState(true);
   const [previewTile3x3, setPreviewTile3x3] = useState(false);
@@ -96,7 +97,9 @@ export const PreviewWindow: React.FC<PreviewWindowProps> = ({ store }) => {
     <section className="shrink-0 bg-[#171a22] flex flex-col">
       <div className="px-3 py-2 border-b border-[#262d3b] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-[12px] font-medium text-[#b8c0d0]">Preview</h2>
+          <h2 className="text-[12px] font-medium text-[#b8c0d0]">
+            {compactHeader ? 'Scale & Tiling' : 'Preview'}
+          </h2>
           {activeTag && (
             <button
               type="button"

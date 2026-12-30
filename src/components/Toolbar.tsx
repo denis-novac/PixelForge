@@ -23,7 +23,7 @@ interface ToolbarProps {
   onSwapColors?: () => void;
 }
 
-const TOOL_ICONS: Record<ToolId, React.ReactNode> = {
+export const TOOL_ICONS: Record<ToolId, React.ReactNode> = {
   pencil: <Pencil className="w-[15px] h-[15px]" />,
   eraser: <Eraser className="w-[15px] h-[15px]" />,
   bucket: <PaintBucket className="w-[15px] h-[15px]" />,
@@ -49,7 +49,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   return (
     <aside
       aria-label="Drawing Tools"
-      className="w-11 shrink-0 bg-[#171a22] border-r border-[#262d3b] py-2 flex flex-col items-center justify-between select-none"
+      className="hidden md:flex w-11 shrink-0 bg-[#171a22] border-r border-[#262d3b] py-2 flex-col items-center justify-between select-none"
     >
       <div className="flex flex-col items-center gap-0.5 overflow-y-auto studio-scroll w-full px-1">
         {TOOL_LIST.map((tool, index) => {

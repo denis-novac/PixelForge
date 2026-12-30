@@ -60,9 +60,11 @@ const CelThumb: React.FC<CelThumbProps> = ({ buffer, width, height, revision }) 
 
 interface TimelineProps {
   store: EditorStore;
+  variant?: 'dock' | 'sheet';
 }
 
-export const Timeline: React.FC<TimelineProps> = ({ store }) => {
+export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) => {
+  const isSheet = variant === 'sheet';
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [layerDraftName, setLayerDraftName] = useState('');
   const [showAddTag, setShowAddTag] = useState(false);
@@ -116,7 +118,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
     }
   };
 
-  if (!store.view.timelineOpen) {
+  if (!isSheet && !store.view.timelineOpen) {
     return (
       <div className="h-7 shrink-0 bg-[#191c24] border-t border-[#2d3444] px-3 flex items-center justify-between text-[11px] select-none">
         <button
@@ -142,109 +144,131 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
     );
   }
 
+  const colW = isSheet ? 44 : 38;
+
   return (
     <section
       aria-label="Timeline and Layers"
-      style={{ height: `${store.view.timelineHeight}px` }}
-      className="shrink-0 bg-[#171a22] border-t border-[#262d3b] flex flex-col select-none relative"
+      style={isSheet ? undefined : { height: `${store.view.timelineHeight}px` }}
+      className={
+        isSheet
+          ? 'flex-1 min-h-0 h-full bg-[#171a22] flex flex-col select-none relative'
+          : 'shrink-0 bg-[#171a22] border-t border-[#262d3b] flex flex-col select-none relative'
+      }
     >
-      {/* Draggable height splitter handle */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize timeline height"
-        onPointerDown={handleSplitterDown}
-        onPointerMove={handleSplitterMove}
-        onPointerUp={handleSplitterUp}
-        className="h-1.5 w-full cursor-ns-resize bg-transparent hover:bg-[#f59e0b]/50 transition-colors shrink-0 absolute -top-0.5 left-0 z-20"
-      />
+      {/* Draggable height splitter handle (desktop/tablet dock only) */}
+      {!isSheet && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize timeline height"
+          onPointerDown={handleSplitterDown}
+          onPointerMove={handleSplitterMove}
+          onPointerUp={handleSplitterUp}
+          className="h-1.5 w-full cursor-ns-resize bg-transparent hover:bg-[#f59e0b]/50 transition-colors shrink-0 absolute -top-0.5 left-0 z-20"
+        />
+      )}
 
       {/* Playback & frame toolbar */}
-      <div className="h-9 shrink-0 px-3 bg-[#1c202a] border-b border-[#262d3b] flex items-center justify-between gap-3 overflow-x-auto studio-scroll">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => store.setView((v) => ({ ...v, timelineOpen: false }))}
-            title="Collapse Timeline (Tab)"
-            aria-label="Collapse Timeline"
-            className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
+      <div
+        className={`${
+          isSheet
+            ? 'px-2.5 py-2 flex-wrap gap-y-2 gap-x-2'
+            : 'h-9 px-3 gap-3 overflow-x-auto studio-scroll'
+        } shrink-0 bg-[#1c202a] border-b border-[#262d3b] flex items-center justify-between`}
+      >
+        <div className={`flex items-center gap-1.5 shrink-0 ${isSheet ? 'w-full justify-between' : ''}`}>
+          <div className="flex items-center gap-1">
+            {!isSheet && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => store.setView((v) => ({ ...v, timelineOpen: false }))}
+                  title="Collapse Timeline (Tab)"
+                  aria-label="Collapse Timeline"
+                  className="p-1 rounded text-[#8c96a8] hover:bg-[#29303e] hover:text-[#e5e9f0]"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
 
-          <div className="w-px h-4 bg-[#2d3444] mx-0.5" />
+                <div className="w-px h-4 bg-[#2d3444] mx-0.5" />
+              </>
+            )}
 
-          <button
-            type="button"
-            aria-label="Previous frame"
-            onClick={() => {
-              const prev = (store.activeFrameIndex - 1 + store.project.frames.length) % store.project.frames.length;
-              store.setActiveFrameId(store.project.frames[prev].id);
-            }}
-            className="p-1 rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]"
-          >
-            <SkipBack className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              aria-label="Previous frame"
+              onClick={() => {
+                const prev = (store.activeFrameIndex - 1 + store.project.frames.length) % store.project.frames.length;
+                store.setActiveFrameId(store.project.frames[prev].id);
+              }}
+              className={`${isSheet ? 'p-2' : 'p-1'} rounded text-[#c3cad6] hover:bg-[#29303e] hover:text-[#e5e9f0]`}
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            type="button"
-            aria-label={store.isPlaying ? 'Pause animation' : 'Play animation'}
-            onClick={() => store.setIsPlaying((p) => !p)}
-            disabled={store.project.frames.length <= 1}
-            className={`px-2.5 py-1 rounded-md flex items-center gap-1.5 text-[11px] font-medium transition-colors ${
-              store.isPlaying
-                ? 'bg-[#10b981]/20 text-[#34d399] ring-1 ring-inset ring-[#10b981]/45'
-                : 'bg-[#13161e] text-[#e6eaf2] hover:bg-[#252b3b] hover:text-[#fbbf24]'
-            } disabled:opacity-40`}
-          >
-            {store.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{store.isPlaying ? 'Pause' : 'Play'}</span>
-          </button>
+            <button
+              type="button"
+              aria-label={store.isPlaying ? 'Pause animation' : 'Play animation'}
+              onClick={() => store.setIsPlaying((p) => !p)}
+              disabled={store.project.frames.length <= 1}
+              className={`${isSheet ? 'px-3 py-1.5' : 'px-2.5 py-1'} rounded-md flex items-center gap-1.5 text-[11px] font-medium transition-colors ${
+                store.isPlaying
+                  ? 'bg-[#10b981]/20 text-[#34d399] ring-1 ring-inset ring-[#10b981]/45'
+                  : 'bg-[#13161e] text-[#e6eaf2] hover:bg-[#252b3b] hover:text-[#fbbf24]'
+              } disabled:opacity-40`}
+            >
+              {store.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              <span>{store.isPlaying ? 'Pause' : 'Play'}</span>
+            </button>
 
-          <button
-            type="button"
-            aria-label="Next frame"
-            onClick={() => {
-              const next = (store.activeFrameIndex + 1) % store.project.frames.length;
-              store.setActiveFrameId(store.project.frames[next].id);
-            }}
-            className="p-1 rounded-md text-[#b8c0d0] hover:bg-[#252b3b] hover:text-[#e6eaf2] transition-colors"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              aria-label="Next frame"
+              onClick={() => {
+                const next = (store.activeFrameIndex + 1) % store.project.frames.length;
+                store.setActiveFrameId(store.project.frames[next].id);
+              }}
+              className={`${isSheet ? 'p-2' : 'p-1'} rounded-md text-[#b8c0d0] hover:bg-[#252b3b] hover:text-[#e6eaf2] transition-colors`}
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => store.setPlaybackMode((m) => (m === 'loop' ? 'pingpong' : 'loop'))}
-            title={`Playback mode: ${store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}`}
-            className="px-2 py-1 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[11px] text-[#aeb7c8] hover:text-[#e6eaf2] flex items-center gap-1 transition-colors"
-          >
-            <Repeat className="w-3 h-3" />
-            <span>{store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => store.setPlaybackMode((m) => (m === 'loop' ? 'pingpong' : 'loop'))}
+              title={`Playback mode: ${store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}`}
+              className={`${isSheet ? 'px-2 py-1.5' : 'px-2 py-1'} rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[11px] text-[#aeb7c8] hover:text-[#e6eaf2] flex items-center gap-1 transition-colors`}
+            >
+              <Repeat className="w-3 h-3" />
+              <span>{store.playbackMode === 'loop' ? 'Loop' : 'Ping-Pong'}</span>
+            </button>
 
-          <span className="font-mono tabular-nums text-[11px] text-[#7c869c] ml-1">{avgFps} fps</span>
+            <span className="font-mono tabular-nums text-[11px] text-[#7c869c]">{avgFps} fps</span>
 
-          <div className="w-px h-3.5 bg-[#2a3142] mx-1" />
+            {!isSheet && <div className="w-px h-3.5 bg-[#2a3142] mx-1" />}
 
-          <button
-            type="button"
-            onClick={() => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin }))}
-            aria-pressed={store.view.onionSkin}
-            className={`px-2 py-1 rounded-md text-[11px] transition-colors flex items-center gap-1.5 ${
-              store.view.onionSkin
-                ? 'bg-[#f59e0b]/18 text-[#fbbf24] ring-1 ring-inset ring-[#f59e0b]/45'
-                : 'bg-[#13161e] text-[#8a94a8] hover:bg-[#252b3b] hover:text-[#e6eaf2]'
-            }`}
-          >
-            <Layers className="w-3 h-3" />
-            <span>Onion Skin</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin }))}
+              aria-pressed={store.view.onionSkin}
+              className={`${isSheet ? 'px-2 py-1.5' : 'px-2 py-1'} rounded-md text-[11px] transition-colors flex items-center gap-1 ${
+                store.view.onionSkin
+                  ? 'bg-[#f59e0b]/18 text-[#fbbf24] ring-1 ring-inset ring-[#f59e0b]/45'
+                  : 'bg-[#13161e] text-[#8a94a8] hover:bg-[#252b3b] hover:text-[#e6eaf2]'
+              }`}
+            >
+              <Layers className="w-3 h-3" />
+              <span>{isSheet ? 'Onion' : 'Onion Skin'}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className={`flex items-center gap-1.5 shrink-0 ${isSheet ? 'w-full justify-between pt-1.5 border-t border-[#262d3b]/70' : ''}`}>
           {activeFrame && (
-            <label className="flex items-center gap-1.5 text-[11px] text-[#7c869c] mr-1">
+            <label className="flex items-center gap-1.5 text-[11px] text-[#7c869c]">
               <span>{selectedFrameIds.length > 1 ? `Batch (${selectedFrameIds.length})` : 'Duration'}</span>
               <input
                 type="number"
@@ -261,56 +285,58 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                     store.setFrameDuration(activeFrame.id, ms);
                   }
                 }}
-                className="w-16 bg-[#13161e] rounded-md px-1.5 py-0.5 font-mono tabular-nums text-[#e6eaf2] text-center outline-none focus:ring-1 focus:ring-[#f59e0b]"
+                className={`${isSheet ? 'w-14 py-1' : 'w-16 py-0.5'} bg-[#13161e] rounded-md px-1.5 font-mono tabular-nums text-[#e6eaf2] text-center outline-none focus:ring-1 focus:ring-[#f59e0b]`}
               />
               <span>ms</span>
             </label>
           )}
 
-          <button
-            type="button"
-            onClick={() => store.addFrame(false)}
-            title="New Blank Frame"
-            className="px-2 py-1 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[11px] text-[#e6eaf2] hover:text-[#fbbf24] flex items-center gap-1 transition-colors"
-          >
-            <Plus className="w-3 h-3" />
-            <span>Frame</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => store.addFrame(false)}
+              title="New Blank Frame"
+              className={`${isSheet ? 'px-2.5 py-1.5' : 'px-2 py-1'} rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[11px] text-[#e6eaf2] hover:text-[#fbbf24] flex items-center gap-1 transition-colors`}
+            >
+              <Plus className="w-3 h-3" />
+              <span>Frame</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => store.addFrame(true)}
-            title="Duplicate Active Frame"
-            aria-label="Duplicate frame"
-            className="p-1.5 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#b8c0d0] hover:text-[#fbbf24] transition-colors"
-          >
-            <Copy className="w-3 h-3" />
-          </button>
+            <button
+              type="button"
+              onClick={() => store.addFrame(true)}
+              title="Duplicate Active Frame"
+              aria-label="Duplicate frame"
+              className={`${isSheet ? 'p-2' : 'p-1.5'} rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#b8c0d0] hover:text-[#fbbf24] transition-colors`}
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setTagFrom(Math.max(1, store.activeFrameIndex + 1));
-              setTagTo(store.project.frames.length);
-              setShowAddTag((v) => !v);
-            }}
-            title="Add Animation Tag (click any tag to loop it)"
-            aria-label="Add animation tag"
-            className="p-1.5 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#b8c0d0] hover:text-[#fbbf24] transition-colors"
-          >
-            <Tag className="w-3 h-3" />
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTagFrom(Math.max(1, store.activeFrameIndex + 1));
+                setTagTo(store.project.frames.length);
+                setShowAddTag((v) => !v);
+              }}
+              title="Add Animation Tag (click any tag to loop it)"
+              aria-label="Add animation tag"
+              className={`${isSheet ? 'p-2' : 'p-1.5'} rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#b8c0d0] hover:text-[#fbbf24] transition-colors`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => store.deleteFrame(store.activeFrameId)}
-            disabled={store.project.frames.length <= 1}
-            title="Delete Active Frame"
-            aria-label="Delete frame"
-            className="p-1.5 rounded-md bg-[#13161e] hover:bg-[#2c1f24] text-[#8a94a8] hover:text-[#ef4444] disabled:opacity-35 transition-colors"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
+            <button
+              type="button"
+              onClick={() => store.deleteFrame(store.activeFrameId)}
+              disabled={store.project.frames.length <= 1}
+              title="Delete Active Frame"
+              aria-label="Delete frame"
+              className={`${isSheet ? 'p-2' : 'p-1.5'} rounded-md bg-[#13161e] hover:bg-[#2c1f24] text-[#8a94a8] hover:text-[#ef4444] disabled:opacity-35 transition-colors`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -383,10 +409,31 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         </div>
       )}
 
+      {/* Accessible Active Layer Opacity strip (mobile sheet only) */}
+      {isSheet && store.activeLayer && (
+        <div className="px-3 py-2 bg-[#161922] border-b border-[#262d3b] flex items-center gap-2.5 shrink-0">
+          <span className="text-[11.5px] font-medium text-[#aeb7c8] whitespace-nowrap truncate max-w-[110px]">
+            {store.activeLayer.name}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={255}
+            aria-label="Active layer opacity"
+            value={store.activeLayer.opacity}
+            onChange={(e) => store.updateLayer(store.activeLayerId, { opacity: Number(e.target.value) })}
+            className="touch-slider flex-1 min-w-0 accent-[#f59e0b]"
+          />
+          <span className="font-mono tabular-nums text-[11px] text-[#e6eaf2] w-9 text-right shrink-0">
+            {Math.round((store.activeLayer.opacity / 255) * 100)}%
+          </span>
+        </div>
+      )}
+
       {/* Main Matrix */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className="w-44 md:w-[278px] shrink-0 border-r border-[#2d3444] flex flex-col min-h-0">
-          <div className="h-9 shrink-0 px-2 bg-[#161922] border-b border-[#2d3444] flex items-center justify-between gap-1 overflow-x-auto studio-scroll">
+        <div className={`${isSheet ? 'w-[172px]' : 'w-44 md:w-[278px]'} shrink-0 border-r border-[#2d3444] flex flex-col min-h-0`}>
+          <div className={`${isSheet ? 'h-10' : 'h-9'} shrink-0 px-2 bg-[#161922] border-b border-[#2d3444] flex items-center justify-between gap-1 overflow-x-auto studio-scroll`}>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
@@ -483,7 +530,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                   }}
                   onDragEnd={() => setDragLayerId(null)}
                   onClick={() => store.setActiveLayerId(layer.id)}
-                  className={`h-8 px-1.5 flex items-center gap-1 border-b border-[#222836] cursor-pointer transition-colors ${
+                  className={`${isSheet ? 'h-10' : 'h-8'} px-1.5 flex items-center gap-1 border-b border-[#222836] cursor-pointer transition-colors ${
                     isSelected
                       ? 'bg-[#f59e0b]/12 text-[#fbbf24]'
                       : isHovered
@@ -586,12 +633,12 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
         {/* Frames Matrix Grid */}
         <div className="flex-1 min-w-0 overflow-auto studio-scroll">
           <div className="inline-flex flex-col min-w-full">
-            <div className="h-9 sticky top-0 z-10 bg-[#161922] border-b border-[#2d3444] flex flex-col justify-end">
+            <div className={`${isSheet ? 'h-10' : 'h-9'} sticky top-0 z-10 bg-[#161922] border-b border-[#2d3444] flex flex-col justify-end`}>
               {/* Clickable tag bars (loop tag range!) */}
               <div className="relative h-4 flex items-center">
                 {store.project.tags.map((tag) => {
-                  const left = tag.from * 38;
-                  const width = Math.max(38, (tag.to - tag.from + 1) * 38);
+                  const left = tag.from * colW;
+                  const width = Math.max(colW, (tag.to - tag.from + 1) * colW);
                   const isLooping = store.activeTagLoopId === tag.id;
                   return (
                     <div
@@ -648,7 +695,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                       onDragEnd={() => setDragFrameId(null)}
                       onClick={(e) => handleFrameHeaderClick(frame.id, fi, e.shiftKey)}
                       title="Click to select · Shift+click for batch duration · Drag to reorder"
-                      className={`w-[38px] shrink-0 font-mono tabular-nums text-[10px] flex items-center justify-center border-r border-[#252b38] transition-colors cursor-pointer ${
+                      className={`${isSheet ? 'w-[44px]' : 'w-[38px]'} shrink-0 font-mono tabular-nums text-[10px] flex items-center justify-center border-r border-[#252b38] transition-colors cursor-pointer ${
                         isActive
                           ? 'bg-[#f59e0b]/25 text-[#fbbf24] font-semibold'
                           : isMulti
@@ -669,7 +716,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
               return (
                 <div
                   key={layer.id}
-                  className={`flex h-8 border-b border-[#222836] transition-colors ${
+                  className={`flex ${isSheet ? 'h-10' : 'h-8'} border-b border-[#222836] transition-colors ${
                     rowHovered ? 'bg-[#1e2330]/70' : ''
                   }`}
                   onMouseEnter={() => setHoveredLayerId(layer.id)}
@@ -688,7 +735,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store }) => {
                           store.setActiveLayerId(layer.id);
                           store.setActiveFrameId(frame.id);
                         }}
-                        className={`w-[38px] h-full shrink-0 border-r border-[#222836] flex items-center justify-center transition-colors relative ${
+                        className={`${isSheet ? 'w-[44px]' : 'w-[38px]'} h-full shrink-0 border-r border-[#222836] flex items-center justify-center transition-colors relative ${
                           isSelected
                             ? 'bg-[#f59e0b]/18 ring-1 ring-inset ring-[#f59e0b]/85'
                             : isActiveCol

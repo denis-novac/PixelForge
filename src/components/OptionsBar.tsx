@@ -35,7 +35,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
   };
 
   return (
-    <div className="h-9 shrink-0 bg-[#1c202a] border-b border-[#262d3b] px-3 flex items-center justify-between gap-3 overflow-x-auto studio-scroll select-none text-[12px]">
+    <div className="hidden md:flex h-9 shrink-0 bg-[#1c202a] border-b border-[#262d3b] px-2 lg:px-3 items-center justify-between gap-2 lg:gap-3 overflow-x-auto studio-scroll select-none text-[12px]">
       <div className="flex items-center gap-2.5 shrink-0">
         <span className="font-semibold text-[#e6eaf2] capitalize min-w-[54px]">
           {activeTool === 'rect'
@@ -331,7 +331,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
           </button>
         </div>
 
-        <label className="hidden sm:flex items-center gap-1 text-[11px] text-[#8a94a8]">
+        <label className="hidden lg:flex items-center gap-1 text-[11px] text-[#8a94a8]">
           <Grid className="w-3 h-3 text-[#6e798f]" />
           <select
             aria-label="Seamless tile wrap mode"

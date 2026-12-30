@@ -248,12 +248,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
     }
   };
 
-  const tabs: Array<{ id: ExportOptions['tab']; label: string }> = [
-    { id: 'single', label: 'Single Image' },
-    { id: 'animated', label: 'Animated' },
-    { id: 'spritesheet', label: 'Sprite Sheet' },
-    { id: 'project', label: 'Project' },
-    { id: 'palette', label: 'Palette' },
+  const tabs: Array<{ id: ExportOptions['tab']; label: string; shortLabel: string }> = [
+    { id: 'single', label: 'Single Image', shortLabel: 'Image' },
+    { id: 'animated', label: 'Animated', shortLabel: 'Animated' },
+    { id: 'spritesheet', label: 'Sprite Sheet', shortLabel: 'Sheet' },
+    { id: 'project', label: 'Project', shortLabel: 'Project' },
+    { id: 'palette', label: 'Palette', shortLabel: 'Palette' },
   ];
 
   const outW =
@@ -267,7 +267,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
@@ -275,7 +275,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <h2 id="export-modal-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             Export Sprite &amp; Assets
@@ -291,19 +291,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
         </div>
 
         {/* Format Tabs */}
-        <div className="px-4 pt-2 border-b border-[#2d3444] flex items-center gap-1 overflow-x-auto bg-[#161922]">
+        <div className="px-2 sm:px-4 pt-2 border-b border-[#2d3444] flex items-center justify-between sm:justify-start gap-0.5 sm:gap-1 overflow-x-auto bg-[#161922]">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setOptions((o) => ({ ...o, tab: t.id }))}
-              className={`px-3 py-2 text-[12px] font-medium border-b-2 transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-3 py-2 text-[11.5px] sm:text-[12px] font-medium border-b-2 transition-colors whitespace-nowrap ${
                 options.tab === t.id
                   ? 'border-[#f59e0b] text-[#fbbf24]'
                   : 'border-transparent text-[#8c96a8] hover:text-[#e5e9f0]'
               }`}
             >
-              {t.label}
+              <span className="sm:hidden">{t.shortLabel}</span>
+              <span className="hidden sm:inline">{t.label}</span>
             </button>
           ))}
         </div>

@@ -6,11 +6,12 @@ import { BUILTIN_PALETTES } from '../utils/constants';
 
 interface ColorPanelProps {
   store: EditorStore;
+  compactHeader?: boolean;
 }
 
 const MAX_RECENT_COLORS = 8;
 
-export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
+export const ColorPanel: React.FC<ColorPanelProps> = ({ store, compactHeader = false }) => {
   const [target, setTarget] = useState<'primary' | 'secondary'>('primary');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [recentColors, setRecentColors] = useState<string[]>([
@@ -109,7 +110,9 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store }) => {
   return (
     <section className="flex flex-col border-b border-[#262d3b] min-h-0 flex-1 overflow-hidden">
       <div className="px-3 py-2 border-b border-[#262d3b] flex items-center justify-between">
-        <h2 className="text-[12px] font-medium text-[#b8c0d0]">Color &amp; Palette</h2>
+        <h2 className="text-[12px] font-medium text-[#b8c0d0]">
+          {compactHeader ? 'Quick Actions' : 'Color & Palette'}
+        </h2>
         <div className="flex items-center gap-0.5">
           <button
             type="button"

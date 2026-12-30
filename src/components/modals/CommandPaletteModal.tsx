@@ -136,7 +136,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ store,
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-start justify-center pt-[12vh] p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-start justify-center pt-[8dvh] sm:pt-[12vh] p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
