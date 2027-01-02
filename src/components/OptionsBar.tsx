@@ -8,9 +8,10 @@ import {
   Minus,
   Plus,
   Ruler,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
-import type { CanvasBgMode, DitherPattern, TileMode } from '../types/pixel';
+import type { CanvasBgMode, DitherPattern, SelectionCombineMode, SelectionShape, TileMode } from '../types/pixel';
 
 interface OptionsBarProps {
   store: EditorStore;
@@ -99,7 +100,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
 
         {(showBrush || activeTool === 'bucket') && (
           <label className="flex items-center gap-1.5 text-[#8a94a8] pl-0.5">
-            <span className="hidden sm:inline text-[11px]">Opacity</span>
+            <span className="hidden lg:inline text-[11px]">Opacity</span>
             <input
               type="range"
               min={16}
@@ -131,7 +132,7 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
             </button>
 
             <label className="flex items-center gap-1.5 text-[#8a94a8] text-[11px]">
-              <span className="hidden sm:inline">Dither</span>
+              <span className="hidden lg:inline">Dither</span>
               <select
                 aria-label="Dither pattern"
                 value={toolOptions.ditherPattern}
@@ -245,14 +246,71 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
           </button>
         )}
 
-        {activeTool === 'marquee' && store.selection && (
-          <button
-            type="button"
-            onClick={store.clearSelection}
-            className="px-2 py-0.5 rounded-md bg-[#13161e] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] transition-colors"
-          >
-            Clear Selection
-          </button>
+        {activeTool === 'marquee' && (
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center bg-[#13161e] rounded-md p-0.5">
+              {(
+                [
+                  { id: 'rect', label: 'Rect' },
+                  { id: 'ellipse', label: 'Ellipse' },
+                  { id: 'lasso', label: 'Lasso' },
+                ] as ReadonlyArray<{ id: SelectionShape; label: string }>
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setOpt('selectionShape', s.id)}
+                  className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                    toolOptions.selectionShape === s.id
+                      ? 'bg-[#282f40] text-[#fbbf24]'
+                      : 'text-[#8a94a8] hover:text-[#e6eaf2]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center bg-[#13161e] rounded-md p-0.5" title="Selection combine mode">
+              {(
+                [
+                  { id: 'replace', label: 'New', title: 'Replace selection' },
+                  { id: 'add', label: '+', title: 'Add to selection' },
+                  { id: 'subtract', label: '−', title: 'Subtract from selection' },
+                ] as ReadonlyArray<{ id: SelectionCombineMode; label: string; title: string }>
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  title={m.title}
+                  onClick={() => setOpt('selectionCombineMode', m.id)}
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                    toolOptions.selectionCombineMode === m.id
+                      ? 'bg-[#282f40] text-[#fbbf24]'
+                      : 'text-[#8a94a8] hover:text-[#e6eaf2]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={store.invertSelection}
+              title="Invert selection (Ctrl+Shift+I)"
+              className="px-2 py-0.5 rounded-md bg-[#13161e] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] transition-colors"
+            >
+              Invert
+            </button>
+            {store.selection && (
+              <button
+                type="button"
+                onClick={store.clearSelection}
+                className="px-2 py-0.5 rounded-md bg-[#13161e] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] transition-colors"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -260,15 +318,26 @@ export const OptionsBar: React.FC<OptionsBarProps> = ({ store }) => {
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
+          aria-label="Adjust"
+          onClick={() => store.setActiveModal('adjustments')}
+          title="HSL, Brightness/Contrast, Invert, Grayscale, Palette Remap & Free Rotate"
+          className="px-2 lg:px-2.5 py-1 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">Adjust</span>
+        </button>
+        <button
+          type="button"
+          aria-label="Effects"
           onClick={() => {
             store.setEffectsTab('outline');
             store.setActiveModal('effects');
           }}
           title="Auto-Outline, Drop Shadow & Color Replace"
-          className="px-2.5 py-1 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          className="px-2 lg:px-2.5 py-1 rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#c8d0de] hover:text-[#fbbf24] text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
         >
           <Blend className="w-3.5 h-3.5" />
-          <span>Effects</span>
+          <span className="hidden lg:inline">Effects</span>
         </button>
 
         {/* Grouped Canvas Helpers */}

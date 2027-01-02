@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { X } from 'lucide-react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 
 interface ShortcutsModalProps {
@@ -35,6 +36,7 @@ const GROUPS = [
       ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'],
       ['Ctrl+X / C / V', 'Cut / Copy / Paste'],
       ['Ctrl+A / Esc', 'Select all / Deselect'],
+      ['Ctrl+Shift+I', 'Invert selection'],
       ['Delete', 'Clear selected pixels'],
       ['Tab', 'Toggle timeline dock'],
       ['[ / ]', 'Decrease / increase brush size'],
@@ -49,6 +51,9 @@ const GROUPS = [
 ];
 
 export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ store }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2.5 sm:p-4"
@@ -59,7 +64,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
           <h2 id="shortcuts-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             Keyboard Shortcuts
@@ -97,7 +105,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ store }) => {
           Tip: Drag &amp; drop <span className="font-mono text-[#e5e9f0]">.pxproj.json</span>,{' '}
           <span className="font-mono text-[#e5e9f0]">PNG/JPG/WebP</span>, or{' '}
           <span className="font-mono text-[#e5e9f0]">.hex/.gpl</span> files straight onto the canvas.
-          Touch screens support two-finger pinch-to-zoom and pan.
+          Touch screens support pinch-to-zoom, pan, two-finger tap Undo, and three-finger tap Redo.
         </div>
       </div>
     </div>

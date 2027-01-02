@@ -1,5 +1,77 @@
-import { celKey, type Layer, type Project, type Rect, type RGBA, type SelectionMask } from '../types/pixel';
+import {
+  celKey,
+  type BlendMode,
+  type Layer,
+  type Project,
+  type Rect,
+  type RGBA,
+  type SelectionMask,
+} from '../types/pixel';
 import { blendOver } from '../utils/color';
+
+function blendChannel(dst: number, src: number, mode: BlendMode): number {
+  const d = dst / 255;
+  const s = src / 255;
+  switch (mode) {
+    case 'multiply':
+      return Math.round(d * s * 255);
+    case 'screen':
+      return Math.round((1 - (1 - d) * (1 - s)) * 255);
+    case 'overlay':
+      return Math.round((d < 0.5 ? 2 * d * s : 1 - 2 * (1 - d) * (1 - s)) * 255);
+    case 'add':
+      return Math.min(255, dst + src);
+    case 'darken':
+      return Math.min(dst, src);
+    case 'lighten':
+      return Math.max(dst, src);
+    case 'normal':
+    default:
+      return src;
+  }
+}
+
+/**
+ * Porter-Duff source-over compositing with optional non-normal layer blend mode.
+ */
+export function blendPixelWithMode(
+  dr: number,
+  dg: number,
+  db: number,
+  da: number,
+  sr: number,
+  sg: number,
+  sb: number,
+  sa: number,
+  mode: BlendMode = 'normal',
+): RGBA {
+  if (mode === 'normal' || da === 0) {
+    return blendOver(dr, dg, db, da, sr, sg, sb, sa);
+  }
+  if (sa === 0) {
+    return { r: dr, g: dg, b: db, a: da };
+  }
+  const br = blendChannel(dr, sr, mode);
+  const bg = blendChannel(dg, sg, mode);
+  const bb = blendChannel(db, sb, mode);
+
+  const fSrc = sa / 255;
+  const fDst = da / 255;
+  const outA = fSrc + fDst * (1 - fSrc);
+  if (outA <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+
+  // Standard W3C compositing blend formula combining backdrop + blended source.
+  const r = ((1 - fSrc) * fDst * dr + (1 - fDst) * fSrc * sr + fSrc * fDst * br) / outA;
+  const g = ((1 - fSrc) * fDst * dg + (1 - fDst) * fSrc * sg + fSrc * fDst * bg) / outA;
+  const b = ((1 - fSrc) * fDst * db + (1 - fDst) * fSrc * sb + fSrc * fDst * bb) / outA;
+
+  return {
+    r: Math.max(0, Math.min(255, Math.round(r))),
+    g: Math.max(0, Math.min(255, Math.round(g))),
+    b: Math.max(0, Math.min(255, Math.round(b))),
+    a: Math.max(0, Math.min(255, Math.round(outA * 255))),
+  };
+}
 
 /**
  * Returns an empty transparent RGBA buffer of size width * height * 4.
@@ -54,6 +126,7 @@ export function compositeFrame(
         : cels[celKey(layer.id, frameId)];
     if (!buf) continue;
 
+    const mode: BlendMode = layer.blendMode ?? 'normal';
     const layerAlphaFactor = layer.opacity / 255;
     for (let p = 0; p < pixelCount; p++) {
       const o = p * 4;
@@ -68,7 +141,7 @@ export function compositeFrame(
         out[o + 2] = buf[o + 2];
         out[o + 3] = 255;
       } else {
-        const blended = blendOver(
+        const blended = blendPixelWithMode(
           out[o],
           out[o + 1],
           out[o + 2],
@@ -77,6 +150,7 @@ export function compositeFrame(
           buf[o + 1],
           buf[o + 2],
           effA,
+          mode,
         );
         out[o] = blended.r;
         out[o + 1] = blended.g;
@@ -89,25 +163,32 @@ export function compositeFrame(
 }
 
 /**
- * Composites a tinted silhouette buffer for Onion Skinning (previous frame red-tinted, next frame blue/emerald-tinted).
+ * Composites a tinted silhouette buffer for Onion Skinning with configurable
+ * previous/next frame counts and base opacity percentage (10..80).
  */
 export function buildOnionSkinBuffer(
   project: Project,
   frameIndex: number,
+  prevCount = 1,
+  nextCount = 1,
+  opacityPct = 28,
 ): Uint8ClampedArray {
   const { width, height, frames } = project;
   const out = createEmptyBuffer(width, height);
   const pixelCount = width * height;
+  const baseFactor = Math.max(0.05, Math.min(0.85, opacityPct / 100));
 
-  const prev = frameIndex > 0 ? compositeFrame(project, frames[frameIndex - 1].id) : null;
-  const next = frameIndex < frames.length - 1 ? compositeFrame(project, frames[frameIndex + 1].id) : null;
-
-  if (prev) {
+  const safePrev = Math.max(0, Math.min(5, Math.round(prevCount)));
+  for (let d = safePrev; d >= 1; d--) {
+    const idx = frameIndex - d;
+    if (idx < 0 || idx >= frames.length) continue;
+    const falloff = baseFactor / d;
+    const prev = compositeFrame(project, frames[idx].id);
     for (let p = 0; p < pixelCount; p++) {
       const o = p * 4;
       const a = prev[o + 3];
       if (a === 0) continue;
-      const blended = blendOver(out[o], out[o + 1], out[o + 2], out[o + 3], 239, 100, 90, Math.round(a * 0.28));
+      const blended = blendOver(out[o], out[o + 1], out[o + 2], out[o + 3], 239, 100, 90, Math.round(a * falloff));
       out[o] = blended.r;
       out[o + 1] = blended.g;
       out[o + 2] = blended.b;
@@ -115,12 +196,17 @@ export function buildOnionSkinBuffer(
     }
   }
 
-  if (next) {
+  const safeNext = Math.max(0, Math.min(5, Math.round(nextCount)));
+  for (let d = safeNext; d >= 1; d--) {
+    const idx = frameIndex + d;
+    if (idx < 0 || idx >= frames.length) continue;
+    const falloff = (baseFactor * 0.9) / d;
+    const next = compositeFrame(project, frames[idx].id);
     for (let p = 0; p < pixelCount; p++) {
       const o = p * 4;
       const a = next[o + 3];
       if (a === 0) continue;
-      const blended = blendOver(out[o], out[o + 1], out[o + 2], out[o + 3], 56, 189, 248, Math.round(a * 0.25));
+      const blended = blendOver(out[o], out[o + 1], out[o + 2], out[o + 3], 56, 189, 248, Math.round(a * falloff));
       out[o] = blended.r;
       out[o + 1] = blended.g;
       out[o + 2] = blended.b;
@@ -132,7 +218,7 @@ export function buildOnionSkinBuffer(
 }
 
 /**
- * Merges two RGBA buffers (top over bottom) with topOpacity 0..255.
+ * Merges two RGBA buffers (top over bottom) with topOpacity 0..255 and optional blend mode.
  */
 export function mergeBuffers(
   bottom: Uint8ClampedArray | undefined,
@@ -141,6 +227,7 @@ export function mergeBuffers(
   height: number,
   topOpacity = 255,
   bottomOpacity = 255,
+  topBlendMode: BlendMode = 'normal',
 ): Uint8ClampedArray {
   const out = createEmptyBuffer(width, height);
   const pixelCount = width * height;
@@ -159,7 +246,7 @@ export function mergeBuffers(
     const tb = top ? top[o + 2] : 0;
     const ta = top ? Math.round(top[o + 3] * tf) : 0;
 
-    const blended = blendOver(br, bg, bb, ba, tr, tg, tb, ta);
+    const blended = blendPixelWithMode(br, bg, bb, ba, tr, tg, tb, ta, topBlendMode);
     out[o] = blended.r;
     out[o + 1] = blended.g;
     out[o + 2] = blended.b;

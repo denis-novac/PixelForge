@@ -18,6 +18,9 @@ export type ShadeMode = 'lighten' | 'darken';
 export type PlaybackMode = 'loop' | 'pingpong';
 export type TileMode = 'none' | 'x' | 'y' | 'xy';
 export type BackgroundChoice = 'transparent' | 'white' | 'dark';
+export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'add' | 'darken' | 'lighten';
+export type SelectionShape = 'rect' | 'ellipse' | 'lasso';
+export type SelectionCombineMode = 'replace' | 'add' | 'subtract';
 
 export interface Point {
   x: number;
@@ -52,6 +55,8 @@ export interface Layer {
   opacity: number; // 0..255
   /** When true, edits to any frame on this layer propagate across all frames. */
   linked?: boolean;
+  /** Layer blend mode for compositing (defaults to 'normal'). */
+  blendMode?: BlendMode;
 }
 
 export type CanvasBgMode = 'dark' | 'light' | 'gray' | 'solid';
@@ -140,6 +145,8 @@ export interface ToolOptions {
   mirrorX: boolean;
   mirrorY: boolean;
   tileMode: TileMode;
+  selectionShape: SelectionShape;
+  selectionCombineMode: SelectionCombineMode;
 }
 
 export interface ViewSettings {
@@ -153,6 +160,9 @@ export interface ViewSettings {
   canvasBgMode: CanvasBgMode;
   canvasBgColor: string;
   onionSkin: boolean;
+  onionSkinPrevCount: number;
+  onionSkinNextCount: number;
+  onionSkinOpacity: number;
   previewScale: 1 | 2 | 4;
   timelineOpen: boolean;
   timelineHeight: number;
@@ -180,6 +190,8 @@ export type ModalId =
   | 'export'
   | 'resize'
   | 'effects'
+  | 'adjustments'
+  | 'slice'
   | 'command'
   | 'legal'
   | 'shortcuts';

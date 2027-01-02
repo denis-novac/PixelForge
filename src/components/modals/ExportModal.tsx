@@ -8,6 +8,7 @@ import {
   renderPalettePngCanvas,
   renderSingleFrameCanvas,
 } from '../../engine/exporters';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import type { ExportOptions, SpriteSheetLayout } from '../../types/pixel';
 import { serializeGplPalette, serializeHexPalette } from '../../utils/color';
@@ -47,6 +48,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
   const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null);
   const [animFrameId, setAnimFrameId] = useState<string>(store.activeFrameId);
   const previewRef = useRef<HTMLCanvasElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   const animatedFrames = useMemo(() => {
     if (options.tagId !== 'all') {
@@ -275,7 +278,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div
+        ref={dialogRef}
+        className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+      >
         <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <h2 id="export-modal-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             Export Sprite &amp; Assets

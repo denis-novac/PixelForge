@@ -419,3 +419,126 @@ export function buildWandSelection(
   }
   return mask;
 }
+
+/**
+ * Generates a crisp binary ellipse selection mask bounded by [x0,y0]..[x1,y1].
+ */
+export function ellipseMask(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  width: number,
+  height: number,
+): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  const minX = Math.min(Math.round(x0), Math.round(x1));
+  const maxX = Math.max(Math.round(x0), Math.round(x1));
+  const minY = Math.min(Math.round(y0), Math.round(y1));
+  const maxY = Math.max(Math.round(y0), Math.round(y1));
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const rx = Math.max(0.5, (maxX - minX + 1) / 2);
+  const ry = Math.max(0.5, (maxY - minY + 1) / 2);
+
+  for (let y = Math.max(0, minY); y <= Math.min(height - 1, maxY); y++) {
+    for (let x = Math.max(0, minX); x <= Math.min(width - 1, maxX); x++) {
+      const nx = (x - cx) / rx;
+      const ny = (y - cy) / ry;
+      if (nx * nx + ny * ny <= 1.0) {
+        mask[y * width + x] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
+/**
+ * Rasterizes a polygon (lasso) into a binary selection mask using even-odd scanline fill.
+ */
+export function polygonMask(points: Point[], width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  if (points.length < 3) {
+    for (const p of points) {
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      if (x >= 0 && x < width && y >= 0 && y < height) {
+        mask[y * width + x] = 1;
+      }
+    }
+    return mask;
+  }
+
+  let minY = height;
+  let maxY = -1;
+  for (const p of points) {
+    const py = Math.floor(p.y);
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+  minY = Math.max(0, minY);
+  maxY = Math.min(height - 1, maxY);
+
+  const n = points.length;
+  for (let y = minY; y <= maxY; y++) {
+    const sy = y + 0.5;
+    const intersections: number[] = [];
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const pi = points[i];
+      const pj = points[j];
+      const yi = pi.y + 0.5;
+      const yj = pj.y + 0.5;
+      if ((yi > sy) !== (yj > sy)) {
+        const ix = pi.x + 0.5 + ((sy - yi) * (pj.x - pi.x)) / (yj - yi);
+        intersections.push(ix);
+      }
+    }
+    intersections.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < intersections.length; k += 2) {
+      const xStart = Math.max(0, Math.floor(intersections[k]));
+      const xEnd = Math.min(width - 1, Math.floor(intersections[k + 1]));
+      for (let x = xStart; x <= xEnd; x++) {
+        mask[y * width + x] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
+/**
+ * Combines an incoming selection mask with an existing mask using Replace, Add, or Subtract.
+ */
+export function combineMasks(
+  existing: Uint8Array | null,
+  incoming: Uint8Array,
+  mode: 'replace' | 'add' | 'subtract',
+  width: number,
+  height: number,
+): Uint8Array {
+  const len = width * height;
+  const out = new Uint8Array(len);
+  if (!existing || mode === 'replace') {
+    for (let i = 0; i < len; i++) out[i] = incoming[i] ? 1 : 0;
+    return out;
+  }
+  if (mode === 'add') {
+    for (let i = 0; i < len; i++) out[i] = existing[i] || incoming[i] ? 1 : 0;
+    return out;
+  }
+  // subtract
+  for (let i = 0; i < len; i++) out[i] = existing[i] && !incoming[i] ? 1 : 0;
+  return out;
+}
+
+/**
+ * Inverts a binary selection mask across width × height.
+ */
+export function invertMask(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const len = width * height;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = mask[i] ? 0 : 1;
+  }
+  return out;
+}

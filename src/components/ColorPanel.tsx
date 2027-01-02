@@ -11,17 +11,22 @@ interface ColorPanelProps {
 
 const MAX_RECENT_COLORS = 8;
 
+const DEFAULT_RECENT_COLORS = [
+  '#feae34',
+  '#e43b44',
+  '#c0cbdc',
+  '#5a6988',
+  '#181425',
+  '#fee761',
+];
+
 export const ColorPanel: React.FC<ColorPanelProps> = ({ store, compactHeader = false }) => {
   const [target, setTarget] = useState<'primary' | 'secondary'>('primary');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [recentColors, setRecentColors] = useState<string[]>([
-    '#feae34',
-    '#e43b44',
-    '#c0cbdc',
-    '#5a6988',
-    '#181425',
-    '#fee761',
-  ]);
+  const recentColors =
+    store.recentColors.length > 0
+      ? store.recentColors.slice(0, MAX_RECENT_COLORS)
+      : DEFAULT_RECENT_COLORS;
   const activeColor = target === 'primary' ? store.primaryColor : store.secondaryColor;
   const effectiveHex = activeColor === 'transparent' ? '#000000' : activeColor;
   const rgb = hexToRgba(effectiveHex, 255);
@@ -37,19 +42,16 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store, compactHeader = f
     setHexDraft(activeColor);
   }, [activeColor]);
 
-  // Record settled primary colors into Recent Colors strip
+  // Persist settled primary colors into Recent Colors strip
   useEffect(() => {
     const color = store.primaryColor;
     if (color === 'transparent') return;
     const timer = window.setTimeout(() => {
-      const lower = color.toLowerCase();
-      setRecentColors((prev) => {
-        if (prev[0] === lower) return prev;
-        return [lower, ...prev.filter((c) => c !== lower)].slice(0, MAX_RECENT_COLORS);
-      });
+      store.pushRecentColor(color);
     }, 320);
     return () => window.clearTimeout(timer);
-  }, [store.primaryColor]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.primaryColor, store.pushRecentColor]);
 
   useEffect(() => {
     const canvas = svCanvasRef.current;

@@ -4,12 +4,15 @@ import {
   bresenhamLine,
   brushOffsets,
   buildWandSelection,
+  combineMasks,
   constrainShapeEndpoint,
+  ellipseMask,
   ellipsePoints,
   expandTargetCoords,
   filterPixelPerfect,
   floodFillIndices,
   passesDither,
+  polygonMask,
   rectPoints,
   snapLineEndpoint,
 } from '../engine/algorithms';
@@ -111,14 +114,21 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     const strokeRef = useRef<StrokeState | null>(null);
     const previewBufferRef = useRef<Uint8ClampedArray | null>(null);
     const marqueeRectRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+    const lassoPointsRef = useRef<Point[]>([]);
     const marchOffsetRef = useRef<number>(0);
     const refImgRef = useRef<HTMLImageElement | null>(null);
 
-    // Touch pinch-zoom tracking
+    // Touch pinch-zoom & multi-finger tap undo/redo tracking
     const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
     const pinchRef = useRef<{ dist: number; zoom: number; midX: number; midY: number; panX: number; panY: number } | null>(
       null,
     );
+    const multiTouchRef = useRef<{
+      maxPointers: number;
+      startTime: number;
+      maxMove: number;
+      starts: Map<number, { x: number; y: number }>;
+    } | null>(null);
 
     // Cache decoded HTMLImageElement for reference overlay
     useEffect(() => {
@@ -317,7 +327,13 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
 
       // Onion skin beneath active frame
       if (store.view.onionSkin && !store.isPlaying) {
-        const onionBuf = buildOnionSkinBuffer(store.project, Math.max(0, store.activeFrameIndex));
+        const onionBuf = buildOnionSkinBuffer(
+          store.project,
+          Math.max(0, store.activeFrameIndex),
+          store.view.onionSkinPrevCount,
+          store.view.onionSkinNextCount,
+          store.view.onionSkinOpacity,
+        );
         const onionCanvas = bufferToCanvas(onionBuf, width, height);
         ctx.drawImage(onionCanvas, ox, oy, spriteW, spriteH);
       }
@@ -403,8 +419,9 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         ctx.strokeRect(ox - 0.5, oy - 0.5, spriteW + 1, spriteH + 1);
       }
 
-      // Active marquee drag preview
+      // Active marquee drag preview (rect, ellipse, or freehand lasso)
       const mq = marqueeRectRef.current;
+      const lasso = lassoPointsRef.current;
       if (mq) {
         const x0 = Math.min(mq.x0, mq.x1);
         const y0 = Math.min(mq.y0, mq.y1);
@@ -413,7 +430,27 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         ctx.strokeStyle = '#fbbf24';
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 3]);
-        ctx.strokeRect(ox + x0 * zoom + 0.5, oy + y0 * zoom + 0.5, (x1 - x0) * zoom, (y1 - y0) * zoom);
+        if (store.toolOptions.selectionShape === 'ellipse') {
+          const rx = ((x1 - x0) * zoom) / 2;
+          const ry = ((y1 - y0) * zoom) / 2;
+          ctx.beginPath();
+          ctx.ellipse(ox + x0 * zoom + rx, oy + y0 * zoom + ry, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.strokeRect(ox + x0 * zoom + 0.5, oy + y0 * zoom + 0.5, (x1 - x0) * zoom, (y1 - y0) * zoom);
+        }
+        ctx.setLineDash([]);
+      } else if (lasso.length >= 2) {
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(ox + (lasso[0].x + 0.5) * zoom, oy + (lasso[0].y + 0.5) * zoom);
+        for (let i = 1; i < lasso.length; i++) {
+          ctx.lineTo(ox + (lasso[i].x + 0.5) * zoom, oy + (lasso[i].y + 0.5) * zoom);
+        }
+        ctx.closePath();
+        ctx.stroke();
         ctx.setLineDash([]);
       }
 
@@ -688,21 +725,48 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      // Two-finger pinch-to-zoom / pan for touch screens
-      if (e.pointerType === 'touch' && activePointersRef.current.size === 2) {
-        strokeRef.current = null;
-        previewBufferRef.current = null;
-        const pts = [...activePointersRef.current.values()];
-        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        pinchRef.current = {
-          dist: Math.max(10, dist),
-          zoom: store.view.zoom,
-          midX: (pts[0].x + pts[1].x) / 2,
-          midY: (pts[0].y + pts[1].y) / 2,
-          panX: store.view.panX,
-          panY: store.view.panY,
-        };
-        return;
+      // Multi-touch tracking: pinch-zoom/pan & 2/3-finger tap undo/redo
+      if (e.pointerType === 'touch') {
+        const count = activePointersRef.current.size;
+        if (count === 1) {
+          const starts = new Map<number, { x: number; y: number }>();
+          starts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          multiTouchRef.current = {
+            maxPointers: 1,
+            startTime: performance.now(),
+            maxMove: 0,
+            starts,
+          };
+        } else if (multiTouchRef.current) {
+          multiTouchRef.current.maxPointers = Math.max(multiTouchRef.current.maxPointers, count);
+          multiTouchRef.current.starts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        if (count === 2) {
+          strokeRef.current = null;
+          previewBufferRef.current = null;
+          marqueeRectRef.current = null;
+          lassoPointsRef.current = [];
+          const pts = [...activePointersRef.current.values()];
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          pinchRef.current = {
+            dist: Math.max(10, dist),
+            zoom: store.view.zoom,
+            midX: (pts[0].x + pts[1].x) / 2,
+            midY: (pts[0].y + pts[1].y) / 2,
+            panX: store.view.panX,
+            panY: store.view.panY,
+          };
+          return;
+        }
+        if (count >= 3) {
+          strokeRef.current = null;
+          previewBufferRef.current = null;
+          pinchRef.current = null;
+          marqueeRectRef.current = null;
+          lassoPointsRef.current = [];
+          return;
+        }
       }
 
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -740,7 +804,13 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       const layer = store.activeLayer;
 
       if (store.activeTool === 'marquee') {
-        marqueeRectRef.current = { x0: px.x, y0: px.y, x1: px.x, y1: px.y };
+        if (store.toolOptions.selectionShape === 'lasso') {
+          marqueeRectRef.current = null;
+          lassoPointsRef.current = [px];
+        } else {
+          lassoPointsRef.current = [];
+          marqueeRectRef.current = { x0: px.x, y0: px.y, x1: px.x, y1: px.y };
+        }
         strokeRef.current = {
           mode: 'marquee',
           button: e.button,
@@ -763,7 +833,7 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
 
       if (store.activeTool === 'wand') {
         const src = store.project.cels[celKey(store.activeLayerId, store.activeFrameId)] ?? createEmptyBuffer(width, height);
-        const mask = buildWandSelection(
+        const incoming = buildWandSelection(
           src,
           width,
           height,
@@ -772,6 +842,11 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
           store.toolOptions.fillTolerance,
           store.toolOptions.fillContiguous,
         );
+        const existing =
+          store.selection && store.selection.width === width && store.selection.height === height
+            ? store.selection.mask
+            : null;
+        const mask = combineMasks(existing, incoming, store.toolOptions.selectionCombineMode, width, height);
         const bounds = computeMaskBounds(mask, width, height);
         store.setSelection(bounds ? { width, height, mask, bounds } : null);
         return;
@@ -904,6 +979,15 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       if (activePointersRef.current.has(e.pointerId)) {
         activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
+      if (e.pointerType === 'touch' && multiTouchRef.current) {
+        const origin = multiTouchRef.current.starts.get(e.pointerId);
+        if (origin) {
+          const dist = Math.hypot(e.clientX - origin.x, e.clientY - origin.y);
+          if (dist > multiTouchRef.current.maxMove) {
+            multiTouchRef.current.maxMove = dist;
+          }
+        }
+      }
 
       if (pinchRef.current && activePointersRef.current.size === 2) {
         const pts = [...activePointersRef.current.values()];
@@ -935,7 +1019,15 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       }
 
       if (st.mode === 'marquee') {
-        marqueeRectRef.current = { x0: st.startPx.x, y0: st.startPx.y, x1: px.x, y1: px.y };
+        if (store.toolOptions.selectionShape === 'lasso') {
+          const pts = lassoPointsRef.current;
+          const prev = pts[pts.length - 1];
+          if (!prev || prev.x !== px.x || prev.y !== px.y) {
+            pts.push(px);
+          }
+        } else {
+          marqueeRectRef.current = { x0: st.startPx.x, y0: st.startPx.y, x1: px.x, y1: px.y };
+        }
         drawViewport();
         return;
       }
@@ -1017,6 +1109,28 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
+
+      if (e.pointerType === 'touch' && activePointersRef.current.size === 0 && multiTouchRef.current) {
+        const mt = multiTouchRef.current;
+        multiTouchRef.current = null;
+        const elapsed = performance.now() - mt.startTime;
+        if (mt.maxPointers >= 2 && elapsed < 280 && mt.maxMove < 14) {
+          strokeRef.current = null;
+          previewBufferRef.current = null;
+          marqueeRectRef.current = null;
+          lassoPointsRef.current = [];
+          if (mt.maxPointers === 2) {
+            store.undo();
+            store.showToast('Undone', 'info');
+          } else {
+            store.redo();
+            store.showToast('Redone', 'info');
+          }
+          drawViewport();
+          return;
+        }
+      }
+
       const st = strokeRef.current;
       if (!st) return;
       strokeRef.current = null;
@@ -1026,29 +1140,50 @@ export const CanvasViewport = React.forwardRef<CanvasViewportHandle, CanvasViewp
         return;
       }
 
-      if (st.mode === 'marquee' && marqueeRectRef.current) {
+      if (st.mode === 'marquee') {
         const mq = marqueeRectRef.current;
+        const lasso = lassoPointsRef.current;
         marqueeRectRef.current = null;
+        lassoPointsRef.current = [];
         const { width, height } = store.project;
-        const x0 = Math.max(0, Math.min(mq.x0, mq.x1));
-        const y0 = Math.max(0, Math.min(mq.y0, mq.y1));
-        const x1 = Math.min(width - 1, Math.max(mq.x0, mq.x1));
-        const y1 = Math.min(height - 1, Math.max(mq.y0, mq.y1));
-        if (x1 < x0 || y1 < y0) {
-          store.clearSelection();
-        } else {
-          const mask = new Uint8Array(width * height);
-          for (let y = y0; y <= y1; y++) {
-            for (let x = x0; x <= x1; x++) {
-              mask[y * width + x] = 1;
+        const existing =
+          store.selection && store.selection.width === width && store.selection.height === height
+            ? store.selection.mask
+            : null;
+        const combineMode = store.toolOptions.selectionCombineMode;
+
+        if (lasso.length > 0) {
+          const incoming = polygonMask(lasso, width, height);
+          const mask = combineMasks(existing, incoming, combineMode, width, height);
+          const bounds = computeMaskBounds(mask, width, height);
+          store.setSelection(bounds ? { width, height, mask, bounds } : null);
+          drawViewport();
+          return;
+        }
+
+        if (mq) {
+          const x0 = Math.max(0, Math.min(mq.x0, mq.x1));
+          const y0 = Math.max(0, Math.min(mq.y0, mq.y1));
+          const x1 = Math.min(width - 1, Math.max(mq.x0, mq.x1));
+          const y1 = Math.min(height - 1, Math.max(mq.y0, mq.y1));
+          if (x1 < x0 || y1 < y0) {
+            if (combineMode === 'replace') store.clearSelection();
+          } else {
+            let incoming: Uint8Array;
+            if (store.toolOptions.selectionShape === 'ellipse') {
+              incoming = ellipseMask(x0, y0, x1, y1, width, height);
+            } else {
+              incoming = new Uint8Array(width * height);
+              for (let y = y0; y <= y1; y++) {
+                for (let x = x0; x <= x1; x++) {
+                  incoming[y * width + x] = 1;
+                }
+              }
             }
+            const mask = combineMasks(existing, incoming, combineMode, width, height);
+            const bounds = computeMaskBounds(mask, width, height);
+            store.setSelection(bounds ? { width, height, mask, bounds } : null);
           }
-          store.setSelection({
-            width,
-            height,
-            mask,
-            bounds: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 },
-          });
         }
         drawViewport();
         return;

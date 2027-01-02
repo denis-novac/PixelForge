@@ -17,6 +17,7 @@ import {
   Repeat,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Unlock,
@@ -24,8 +25,8 @@ import {
 } from 'lucide-react';
 import { bufferHasPixels, bufferToCanvas } from '../engine/compositor';
 import type { EditorStore } from '../store/useEditorStore';
-import { celKey } from '../types/pixel';
-import { TAG_COLORS } from '../utils/constants';
+import { celKey, type BlendMode } from '../types/pixel';
+import { BLEND_MODES, TAG_COLORS } from '../utils/constants';
 
 interface CelThumbProps {
   buffer: Uint8ClampedArray | undefined;
@@ -68,10 +69,12 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [layerDraftName, setLayerDraftName] = useState('');
   const [showAddTag, setShowAddTag] = useState(false);
+  const [editingTagId, setEditingTagId] = useState<string | null>(null);
   const [tagName, setTagName] = useState('walk');
   const [tagFrom, setTagFrom] = useState(1);
   const [tagTo, setTagTo] = useState(store.project.frames.length);
   const [tagColor, setTagColor] = useState<string>(TAG_COLORS[1]);
+  const [showOnionSettings, setShowOnionSettings] = useState(false);
 
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [dragFrameId, setDragFrameId] = useState<string | null>(null);
@@ -250,19 +253,35 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
 
             {!isSheet && <div className="w-px h-3.5 bg-[#2a3142] mx-1" />}
 
-            <button
-              type="button"
-              onClick={() => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin }))}
-              aria-pressed={store.view.onionSkin}
-              className={`${isSheet ? 'px-2 py-1.5' : 'px-2 py-1'} rounded-md text-[11px] transition-colors flex items-center gap-1 ${
-                store.view.onionSkin
-                  ? 'bg-[#f59e0b]/18 text-[#fbbf24] ring-1 ring-inset ring-[#f59e0b]/45'
-                  : 'bg-[#13161e] text-[#8a94a8] hover:bg-[#252b3b] hover:text-[#e6eaf2]'
-              }`}
-            >
-              <Layers className="w-3 h-3" />
-              <span>{isSheet ? 'Onion' : 'Onion Skin'}</span>
-            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => store.setView((v) => ({ ...v, onionSkin: !v.onionSkin }))}
+                aria-pressed={store.view.onionSkin}
+                className={`${isSheet ? 'px-2 py-1.5' : 'px-2 py-1'} rounded-l-md text-[11px] transition-colors flex items-center gap-1 ${
+                  store.view.onionSkin
+                    ? 'bg-[#f59e0b]/18 text-[#fbbf24] ring-1 ring-inset ring-[#f59e0b]/45'
+                    : 'bg-[#13161e] text-[#8a94a8] hover:bg-[#252b3b] hover:text-[#e6eaf2]'
+                }`}
+              >
+                <Layers className="w-3 h-3" />
+                <span>{isSheet ? 'Onion' : 'Onion Skin'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowOnionSettings((v) => !v)}
+                aria-label="Onion skin settings"
+                aria-expanded={showOnionSettings}
+                title="Onion skin range and opacity"
+                className={`${isSheet ? 'px-1.5 py-1.5' : 'px-1.5 py-1'} rounded-r-md text-[11px] transition-colors ${
+                  showOnionSettings
+                    ? 'bg-[#f59e0b]/25 text-[#fbbf24]'
+                    : 'bg-[#13161e] text-[#8a94a8] hover:bg-[#252b3b] hover:text-[#e6eaf2]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -315,11 +334,13 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
             <button
               type="button"
               onClick={() => {
+                setEditingTagId(null);
+                setTagName('walk');
                 setTagFrom(Math.max(1, store.activeFrameIndex + 1));
                 setTagTo(store.project.frames.length);
-                setShowAddTag((v) => !v);
+                setShowAddTag((v) => (editingTagId ? true : !v));
               }}
-              title="Add Animation Tag (click any tag to loop it)"
+              title="Add Animation Tag (click tag to loop, double-click to edit)"
               aria-label="Add animation tag"
               className={`${isSheet ? 'p-2' : 'p-1.5'} rounded-md bg-[#13161e] hover:bg-[#252b3b] text-[#b8c0d0] hover:text-[#fbbf24] transition-colors`}
             >
@@ -340,9 +361,63 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
         </div>
       </div>
 
+      {showOnionSettings && (
+        <div className="px-3 py-1.5 bg-[#151821] border-b border-[#2d3444] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] shrink-0">
+          <span className="text-[#fbbf24] font-medium">Onion Skin:</span>
+          <label className="flex items-center gap-1.5 text-[#8c96a8]">
+            <span>Prev</span>
+            <select
+              aria-label="Previous onion skin frames"
+              value={store.view.onionSkinPrevCount}
+              onChange={(e) => store.setView((v) => ({ ...v, onionSkinPrevCount: Number(e.target.value), onionSkin: true }))}
+              className="bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono text-[#e5e9f0] outline-none focus:border-[#f59e0b]"
+            >
+              {[0, 1, 2, 3].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-[#8c96a8]">
+            <span>Next</span>
+            <select
+              aria-label="Next onion skin frames"
+              value={store.view.onionSkinNextCount}
+              onChange={(e) => store.setView((v) => ({ ...v, onionSkinNextCount: Number(e.target.value), onionSkin: true }))}
+              className="bg-[#111318] border border-[#2d3444] rounded px-1.5 py-0.5 font-mono text-[#e5e9f0] outline-none focus:border-[#f59e0b]"
+            >
+              {[0, 1, 2, 3].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-[#8c96a8]">
+            <span>Opacity</span>
+            <input
+              type="range"
+              min={10}
+              max={80}
+              step={2}
+              aria-label="Onion skin opacity"
+              value={store.view.onionSkinOpacity}
+              onChange={(e) => store.setView((v) => ({ ...v, onionSkinOpacity: Number(e.target.value), onionSkin: true }))}
+              className="w-20 accent-[#f59e0b]"
+            />
+            <span className="font-mono tabular-nums text-[#e5e9f0] w-8 text-right">{store.view.onionSkinOpacity}%</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowOnionSettings(false)}
+            aria-label="Close onion skin settings"
+            className="ml-auto p-0.5 text-[#8c96a8] hover:text-[#e5e9f0]"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {showAddTag && (
-        <div className="px-3 py-1.5 bg-[#151821] border-b border-[#2d3444] flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="text-[#fbbf24] font-medium">New Tag:</span>
+        <div className="px-3 py-1.5 bg-[#151821] border-b border-[#2d3444] flex flex-wrap items-center gap-2 text-[11px] shrink-0">
+          <span className="text-[#fbbf24] font-medium">{editingTagId ? 'Edit Tag:' : 'New Tag:'}</span>
           <input
             type="text"
             value={tagName}
@@ -391,16 +466,29 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
           <button
             type="button"
             onClick={() => {
-              store.addTag(tagName, tagFrom - 1, tagTo - 1, tagColor);
+              if (editingTagId) {
+                store.updateTag(editingTagId, {
+                  name: tagName,
+                  from: tagFrom - 1,
+                  to: tagTo - 1,
+                  color: tagColor,
+                });
+              } else {
+                store.addTag(tagName, tagFrom - 1, tagTo - 1, tagColor);
+              }
+              setEditingTagId(null);
               setShowAddTag(false);
             }}
             className="px-2 py-0.5 rounded bg-[#f59e0b] text-[#111318] font-semibold"
           >
-            Save Tag
+            {editingTagId ? 'Update Tag' : 'Save Tag'}
           </button>
           <button
             type="button"
-            onClick={() => setShowAddTag(false)}
+            onClick={() => {
+              setEditingTagId(null);
+              setShowAddTag(false);
+            }}
             aria-label="Cancel tag"
             className="p-0.5 text-[#8c96a8] hover:text-[#e5e9f0]"
           >
@@ -409,12 +497,19 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
         </div>
       )}
 
-      {/* Accessible Active Layer Opacity strip (mobile sheet only) */}
+      {/* Accessible Active Layer Blend & Opacity strip (mobile sheet only) */}
       {isSheet && store.activeLayer && (
-        <div className="px-3 py-2 bg-[#161922] border-b border-[#262d3b] flex items-center gap-2.5 shrink-0">
-          <span className="text-[11.5px] font-medium text-[#aeb7c8] whitespace-nowrap truncate max-w-[110px]">
-            {store.activeLayer.name}
-          </span>
+        <div className="px-3 py-2 bg-[#161922] border-b border-[#262d3b] flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Active layer blend mode"
+            value={store.activeLayer.blendMode ?? 'normal'}
+            onChange={(e) => store.updateLayer(store.activeLayerId, { blendMode: e.target.value as BlendMode })}
+            className="bg-[#111318] border border-[#2d3444] rounded-md px-1.5 py-1 text-[11px] text-[#e6eaf2] outline-none focus:border-[#f59e0b] shrink-0"
+          >
+            {BLEND_MODES.map((m) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
           <input
             type="range"
             min={0}
@@ -424,7 +519,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
             onChange={(e) => store.updateLayer(store.activeLayerId, { opacity: Number(e.target.value) })}
             className="touch-slider flex-1 min-w-0 accent-[#f59e0b]"
           />
-          <span className="font-mono tabular-nums text-[11px] text-[#e6eaf2] w-9 text-right shrink-0">
+          <span className="font-mono tabular-nums text-[11px] text-[#e6eaf2] w-8 text-right shrink-0">
             {Math.round((store.activeLayer.opacity / 255) * 100)}%
           </span>
         </div>
@@ -432,7 +527,7 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
 
       {/* Main Matrix */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className={`${isSheet ? 'w-[172px]' : 'w-44 md:w-[278px]'} shrink-0 border-r border-[#2d3444] flex flex-col min-h-0`}>
+        <div className={`${isSheet ? 'w-[172px]' : 'w-44 md:w-[328px]'} shrink-0 border-r border-[#2d3444] flex flex-col min-h-0`}>
           <div className={`${isSheet ? 'h-10' : 'h-9'} shrink-0 px-2 bg-[#161922] border-b border-[#2d3444] flex items-center justify-between gap-1 overflow-x-auto studio-scroll`}>
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -492,7 +587,18 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
               </button>
             </div>
             {store.activeLayer && (
-              <div className="hidden md:flex items-center gap-1 pr-0.5 shrink-0">
+              <div className="hidden md:flex items-center gap-1.5 pr-0.5 shrink-0">
+                <select
+                  aria-label="Active layer blend mode"
+                  title="Active Layer Blend Mode"
+                  value={store.activeLayer.blendMode ?? 'normal'}
+                  onChange={(e) => store.updateLayer(store.activeLayerId, { blendMode: e.target.value as BlendMode })}
+                  className="bg-[#111318] border border-[#2d3444] rounded px-1 py-0.5 text-[10px] text-[#d8dde8] outline-none focus:border-[#f59e0b] w-[70px]"
+                >
+                  {BLEND_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
+                  ))}
+                </select>
                 <input
                   type="range"
                   min={0}
@@ -619,6 +725,15 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
                     </span>
                   )}
 
+                  {layer.blendMode && layer.blendMode !== 'normal' && (
+                    <span
+                      title={`Blend mode: ${layer.blendMode}`}
+                      className="font-mono text-[9px] uppercase px-1 rounded bg-[#252b3b] text-[#fbbf24] shrink-0"
+                    >
+                      {layer.blendMode.slice(0, 3)}
+                    </span>
+                  )}
+
                   {layer.opacity < 255 && (
                     <span className="font-mono text-[10px] text-[#8c96a8] shrink-0">
                       {Math.round((layer.opacity / 255) * 100)}%
@@ -652,11 +767,20 @@ export const Timeline: React.FC<TimelineProps> = ({ store, variant = 'dock' }) =
                       className={`absolute top-0.5 h-3.5 rounded-sm border-b-2 px-1 flex items-center justify-between gap-1 text-[10px] text-[#e5e9f0] overflow-hidden ${
                         isLooping ? 'ring-1 ring-[#fbbf24]' : ''
                       }`}
-                      title={`Click "${tag.name}" to loop frames ${tag.from + 1}–${tag.to + 1}`}
+                      title={`Click "${tag.name}" to loop frames ${tag.from + 1}–${tag.to + 1} · Double-click to edit`}
                     >
                       <button
                         type="button"
                         onClick={() => store.setActiveTagLoopId(isLooping ? null : tag.id)}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setEditingTagId(tag.id);
+                          setTagName(tag.name);
+                          setTagFrom(tag.from + 1);
+                          setTagTo(tag.to + 1);
+                          setTagColor(tag.color);
+                          setShowAddTag(true);
+                        }}
                         className="truncate font-medium text-left flex-1 hover:text-[#fbbf24]"
                       >
                         {tag.name}

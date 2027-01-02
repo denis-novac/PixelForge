@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  applyAdjustmentOperation,
+  autoCropProject,
+  type AdjustmentOperation,
+} from '../engine/adjustments';
+import { invertMask } from '../engine/algorithms';
+import {
   bufferToCanvas,
   cloneBuffer,
   cloneLayers,
@@ -43,8 +49,6 @@ import {
 import { hexToRgba, normalizeHex, parseGplPalette, parseHexPalette } from '../utils/color';
 import {
   BUILTIN_PALETTES,
-  DEFAULT_TOOL_OPTIONS,
-  DEFAULT_VIEW_SETTINGS,
   MAX_CANVAS_SIZE,
   MAX_FRAMES,
   MAX_HISTORY_STEPS,
@@ -54,6 +58,7 @@ import {
   MAX_PROJECT_FILE_BYTES,
   TAG_COLORS,
 } from '../utils/constants';
+import { loadPreferences, savePreferences } from '../utils/prefs';
 import { createId, sanitizeLabel } from '../utils/sanitize';
 import { validateImageDimensions, validateImageFile, validateProjectJsonText } from '../utils/validation';
 import {
@@ -115,11 +120,13 @@ export function useEditorStore() {
   const projectRef = useRef<Project>(project);
   projectRef.current = project;
 
+  const initialPrefsRef = useRef(loadPreferences());
   const [activeLayerId, setActiveLayerId] = useState<string>('layer_knight');
   const [activeFrameId, setActiveFrameId] = useState<string>('frame_1');
   const [activeTool, setActiveTool] = useState<ToolId>('pencil');
-  const [toolOptions, setToolOptions] = useState<ToolOptions>(DEFAULT_TOOL_OPTIONS);
-  const [view, setView] = useState<ViewSettings>(DEFAULT_VIEW_SETTINGS);
+  const [toolOptions, setToolOptions] = useState<ToolOptions>(initialPrefsRef.current.toolOptions);
+  const [view, setView] = useState<ViewSettings>(initialPrefsRef.current.view);
+  const [recentColors, setRecentColors] = useState<string[]>(initialPrefsRef.current.recentColors);
   const [primaryColor, setPrimaryColor] = useState<string>('#feae34');
   const [secondaryColor, setSecondaryColor] = useState<string>('transparent');
   const [selection, setSelection] = useState<SelectionMask | null>(null);
@@ -250,6 +257,31 @@ export function useEditorStore() {
     }, 650);
     return () => window.clearTimeout(timer);
   }, [canvasRevision, dirty, showToast]);
+
+  // Debounced UI preferences persistence (localStorage under 'pixelforge_prefs').
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      savePreferences({ view, toolOptions, recentColors });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [view, toolOptions, recentColors]);
+
+  // Warn before closing/reloading if there are unsaved changes.
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent): void => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty]);
+
+  const pushRecentColor = useCallback((hex: string) => {
+    const norm = normalizeHex(hex);
+    if (!norm) return;
+    setRecentColors((prev) => [norm, ...prev.filter((c) => c !== norm)].slice(0, 12));
+  }, []);
 
   // Resolve playback frame range (full timeline or active tag loop).
   const getPlaybackBounds = useCallback(() => {
@@ -898,6 +930,7 @@ export function useEditorStore() {
             draft.height,
             top.opacity,
             bottom.opacity,
+            top.blendMode ?? 'normal',
           );
           draft.cels[celKey(bottom.id, f.id)] = merged;
           delete draft.cels[celKey(top.id, f.id)];
@@ -911,7 +944,10 @@ export function useEditorStore() {
   );
 
   const updateLayer = useCallback(
-    (layerId: string, patch: Partial<Pick<Layer, 'name' | 'visible' | 'locked' | 'opacity' | 'linked'>>) => {
+    (
+      layerId: string,
+      patch: Partial<Pick<Layer, 'name' | 'visible' | 'locked' | 'opacity' | 'linked' | 'blendMode'>>,
+    ) => {
       setProject((p) => {
         const layers = p.layers.map((l) =>
           l.id === layerId
@@ -1079,6 +1115,28 @@ export function useEditorStore() {
       });
     },
     [activeTagLoopId, commitStructural],
+  );
+
+  const updateTag = useCallback(
+    (tagId: string, patch: Partial<Pick<AnimationTag, 'name' | 'from' | 'to' | 'color'>>) => {
+      commitStructural('Edit Tag', (draft) => {
+        const idx = draft.tags.findIndex((t) => t.id === tagId);
+        if (idx === -1) return;
+        const curr = draft.tags[idx];
+        const maxFrame = Math.max(0, draft.frames.length - 1);
+        const nextFrom = patch.from !== undefined ? Math.max(0, Math.min(maxFrame, Math.round(patch.from))) : curr.from;
+        const rawTo = patch.to !== undefined ? Math.round(patch.to) : curr.to;
+        const nextTo = Math.max(nextFrom, Math.min(maxFrame, rawTo));
+        draft.tags[idx] = {
+          ...curr,
+          name: patch.name !== undefined ? sanitizeLabel(patch.name, curr.name) : curr.name,
+          from: nextFrom,
+          to: nextTo,
+          color: patch.color ? normalizeHex(patch.color) ?? curr.color : curr.color,
+        };
+      });
+    },
+    [commitStructural],
   );
 
   // Effects
@@ -1258,6 +1316,19 @@ export function useEditorStore() {
     });
   }, []);
 
+  const invertSelection = useCallback(() => {
+    const p = projectRef.current;
+    if (!selection) {
+      selectAll();
+      showToast('Selected all pixels', 'info');
+      return;
+    }
+    const inverted = invertMask(selection.mask, p.width, p.height);
+    const bounds = computeMaskBounds(inverted, p.width, p.height);
+    setSelection(bounds ? { width: p.width, height: p.height, mask: inverted, bounds } : null);
+    showToast(bounds ? 'Inverted selection' : 'Selection cleared', 'info');
+  }, [selection, selectAll, showToast]);
+
   const copySelection = useCallback(
     (cut = false) => {
       const p = projectRef.current;
@@ -1429,6 +1500,100 @@ export function useEditorStore() {
     [commitStructural, showToast],
   );
 
+  const applyAdjustment = useCallback(
+    (label: string, op: AdjustmentOperation, scope: 'cel' | 'layer' | 'sprite') => {
+      const p = projectRef.current;
+      if (scope === 'cel') {
+        const layer = p.layers.find((l) => l.id === activeLayerId);
+        if (!layer || layer.locked) {
+          showToast('Active layer is locked.', 'error');
+          return;
+        }
+        const before = p.cels[celKey(activeLayerId, activeFrameId)];
+        if (!before) {
+          showToast('Active cel is empty.', 'info');
+          return;
+        }
+        const after = applyAdjustmentOperation(before, p.width, p.height, op, selection?.mask ?? null);
+        commitCelEdit(label, activeLayerId, activeFrameId, before, after);
+      } else {
+        commitStructural(label, (draft) => {
+          for (const l of draft.layers) {
+            if (scope === 'layer' && l.id !== activeLayerId) continue;
+            if (l.locked) continue;
+            for (const f of draft.frames) {
+              const key = celKey(l.id, f.id);
+              const buf = draft.cels[key];
+              if (!buf) continue;
+              draft.cels[key] = applyAdjustmentOperation(
+                buf,
+                draft.width,
+                draft.height,
+                op,
+                null,
+              );
+            }
+          }
+        });
+      }
+      showToast(`Applied ${label}`, 'success', true);
+    },
+    [activeLayerId, activeFrameId, selection, commitCelEdit, commitStructural, showToast],
+  );
+
+  const autoCropCanvas = useCallback(() => {
+    const cropped = autoCropProject(projectRef.current);
+    if (!cropped) {
+      showToast('Canvas is already tightly cropped.', 'info');
+      return;
+    }
+    commitStructural('Auto-Crop', (draft) => {
+      draft.width = cropped.width;
+      draft.height = cropped.height;
+      draft.cels = cropped.cels;
+    });
+    setSelection(null);
+    showToast(`Cropped to ${cropped.width}×${cropped.height}`, 'success', true);
+  }, [commitStructural, showToast]);
+
+  const importSpriteSheetProject = useCallback(
+    (name: string, cellW: number, cellH: number, frameBuffers: Uint8ClampedArray[], durationMs: number) => {
+      if (frameBuffers.length === 0) {
+        showToast('No frames matched the slice grid.', 'error');
+        return;
+      }
+      const w = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(cellW)));
+      const h = Math.max(1, Math.min(MAX_CANVAS_SIZE, Math.round(cellH)));
+      const layerId = createId('layer');
+      const dur = Math.max(10, Math.min(60000, Math.round(durationMs)));
+      const frames = frameBuffers.map(() => ({ id: createId('frame'), durationMs: dur }));
+      const cels: Record<string, Uint8ClampedArray> = {};
+      frames.forEach((f, idx) => {
+        cels[celKey(layerId, f.id)] =
+          frameBuffers[idx].length === w * h * 4
+            ? frameBuffers[idx]
+            : resizeBuffer(frameBuffers[idx], cellW, cellH, w, h, 'topleft', true);
+      });
+      const fresh: Project = {
+        id: createId('proj'),
+        name: sanitizeLabel(name, 'Sliced Sprite'),
+        width: w,
+        height: h,
+        layers: [{ id: layerId, name: 'Sheet Layer', visible: true, locked: false, opacity: 255 }],
+        frames,
+        cels,
+        tags: [],
+        palette: [...projectRef.current.palette],
+        updatedAt: Date.now(),
+      };
+      replaceProject(fresh, true);
+      setDirty(true);
+      setActiveModal(null);
+      showToast(`Imported ${frames.length} frame${frames.length === 1 ? '' : 's'} (${w}×${h})`, 'success');
+    },
+    [replaceProject, showToast],
+  );
+
   // Palette ops
   const addPaletteColor = useCallback(
     (hex: string) => {
@@ -1527,6 +1692,7 @@ export function useEditorStore() {
     const ok = await clearAllLocalData();
     if (ok) {
       setRecentProjects([]);
+      setRecentColors([]);
       const fresh = createStarterProject();
       replaceProject(fresh, true);
       setAutoSaveState('saved');
@@ -1568,6 +1734,8 @@ export function useEditorStore() {
     setPrimaryColor,
     secondaryColor,
     setSecondaryColor,
+    recentColors,
+    pushRecentColor,
     selection,
     setSelection,
     clipboard,
@@ -1625,14 +1793,19 @@ export function useEditorStore() {
     setFrameDuration,
     setMultipleFrameDurations,
     addTag,
+    updateTag,
     deleteTag,
     runOutlineEffect,
     runDropShadowEffect,
     runGlobalColorReplace,
+    applyAdjustment,
+    autoCropCanvas,
+    importSpriteSheetProject,
     extractPaletteFromSprite,
     nudgeActive,
     clearSelection,
     selectAll,
+    invertSelection,
     copySelection,
     pasteClipboard,
     deleteSelectionPixels,

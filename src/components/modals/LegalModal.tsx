@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import type { LegalTab } from '../../types/pixel';
 
@@ -12,6 +13,8 @@ interface LegalModalProps {
 
 export const LegalModal: React.FC<LegalModalProps> = ({ store }) => {
   const [confirmClear, setConfirmClear] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   const tabs: Array<{ id: LegalTab; label: string }> = [
     { id: 'terms', label: 'Terms & Conditions' },
@@ -29,7 +32,10 @@ export const LegalModal: React.FC<LegalModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="w-full max-w-xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-xl bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+      >
         <div className="px-4 py-3 bg-[#212631] border-b border-[#2d3444] flex items-center justify-between">
           <h2 id="legal-modal-title" className="font-semibold text-[#e5e9f0] text-[14px]">
             About, Privacy &amp; Legal
@@ -149,8 +155,8 @@ export const LegalModal: React.FC<LegalModalProps> = ({ store }) => {
               <h3 className="text-[14px] font-semibold text-[#e5e9f0]">Open Source &amp; AI Transparency</h3>
               <p>
                 PixelForge is open-source software licensed under the <strong className="text-[#e5e9f0]">MIT License</strong>.
-                Source code and contribution guidelines are hosted at{' '}
-                <span className="font-mono text-[#fbbf24]">[GITHUB_REPO_URL]</span>.
+                You are free to use, study, modify, and redistribute it in accordance with the license terms bundled in
+                the project&rsquo;s <span className="font-mono text-[#e5e9f0]">LICENSE</span> file.
               </p>
               <p>
                 <strong className="text-[#e5e9f0]">AI-Assisted Development Note:</strong> This project was built

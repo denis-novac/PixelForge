@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Blend,
   Download,
+  Eraser,
   FlipHorizontal2,
   FlipVertical2,
   Grid,
@@ -18,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
-import type { CanvasBgMode, DitherPattern, TileMode, ToolId } from '../types/pixel';
+import type { CanvasBgMode, DitherPattern, SelectionCombineMode, SelectionShape, TileMode, ToolId } from '../types/pixel';
 import { TOOL_LIST } from '../utils/constants';
 import { ColorPanel } from './ColorPanel';
 import { PreviewWindow } from './PreviewWindow';
@@ -187,6 +188,20 @@ export const MobileWorkspaceControls: React.FC<MobileWorkspaceControlsProps> = (
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => store.setActiveTool(activeTool === 'eraser' ? 'pencil' : 'eraser')}
+                    aria-pressed={activeTool === 'eraser'}
+                    className={`h-12 px-3 rounded-xl flex items-center gap-1.5 shrink-0 font-medium text-[12px] transition-colors ${
+                      activeTool === 'eraser'
+                        ? 'bg-[#f59e0b]/20 text-[#fbbf24] ring-1 ring-inset ring-[#f59e0b]/60'
+                        : 'bg-[#13161e] text-[#d8dde8] active:bg-[#232938]'
+                    }`}
+                  >
+                    <Eraser className="w-4 h-4" />
+                    <span>Erase</span>
+                  </button>
 
                   <button
                     type="button"
@@ -425,35 +440,104 @@ export const MobileWorkspaceControls: React.FC<MobileWorkspaceControlsProps> = (
                     </button>
                   )}
 
-                  {activeTool === 'marquee' && store.selection && (
-                    <button
-                      type="button"
-                      onClick={store.clearSelection}
-                      className="w-full h-11 rounded-xl bg-[#1f2430] text-[#e6eaf2] font-medium"
-                    >
-                      Clear Selection
-                    </button>
+                  {activeTool === 'marquee' && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-1.5 bg-[#13161e] rounded-xl p-1">
+                        {(
+                          [
+                            { id: 'rect', label: 'Rect' },
+                            { id: 'ellipse', label: 'Ellipse' },
+                            { id: 'lasso', label: 'Lasso' },
+                          ] as ReadonlyArray<{ id: SelectionShape; label: string }>
+                        ).map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setOpt('selectionShape', s.id)}
+                            className={`h-10 rounded-lg text-[12px] font-medium ${
+                              toolOptions.selectionShape === s.id
+                                ? 'bg-[#282f40] text-[#fbbf24]'
+                                : 'text-[#8a94a8]'
+                            }`}
+                          >
+                            {s.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 bg-[#13161e] rounded-xl p-1">
+                        {(
+                          [
+                            { id: 'replace', label: 'New' },
+                            { id: 'add', label: 'Add (+)' },
+                            { id: 'subtract', label: 'Sub (−)' },
+                          ] as ReadonlyArray<{ id: SelectionCombineMode; label: string }>
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setOpt('selectionCombineMode', m.id)}
+                            className={`h-10 rounded-lg text-[12px] font-medium ${
+                              toolOptions.selectionCombineMode === m.id
+                                ? 'bg-[#282f40] text-[#fbbf24]'
+                                : 'text-[#8a94a8]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={store.invertSelection}
+                          className="h-11 rounded-xl bg-[#1f2430] text-[#e6eaf2] text-[12px] font-medium"
+                        >
+                          Invert Selection
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!store.selection}
+                          onClick={store.clearSelection}
+                          className="h-11 rounded-xl bg-[#1f2430] text-[#e6eaf2] disabled:opacity-40 text-[12px] font-medium"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
 
                 {/* Canvas Helpers */}
                 <div className="pt-3 border-t border-[#262d3b] space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11.5px] font-semibold uppercase tracking-wide text-[#7c869c]">
-                      Canvas Helpers
+                      Helpers
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSheet(null);
-                        store.setEffectsTab('outline');
-                        store.setActiveModal('effects');
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f59e0b]/18 text-[#fbbf24] text-[12px] font-medium"
-                    >
-                      <Blend className="w-3.5 h-3.5" />
-                      Effects
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSheet(null);
+                          store.setActiveModal('adjustments');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1f2430] text-[#e6eaf2] text-[12px] font-medium"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        Adjust
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSheet(null);
+                          store.setEffectsTab('outline');
+                          store.setActiveModal('effects');
+                        }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f59e0b]/18 text-[#fbbf24] text-[12px] font-medium"
+                      >
+                        <Blend className="w-3.5 h-3.5" />
+                        Effects
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-4 gap-2">

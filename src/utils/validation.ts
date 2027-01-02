@@ -1,4 +1,4 @@
-import type { AnimationTag, Frame, Layer, Project, ProjectSerialized } from '../types/pixel';
+import type { AnimationTag, BlendMode, Frame, Layer, Project, ProjectSerialized } from '../types/pixel';
 import { bytesToBase64, base64ToBytes } from './base64';
 import { normalizeHex } from './color';
 import {
@@ -19,6 +19,15 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const ALLOWED_IMAGE_EXT = /\.(png|jpe?g|webp)$/i;
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const ALLOWED_BLEND_MODES = new Set<BlendMode>([
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'add',
+  'darken',
+  'lighten',
+]);
 
 export interface ValidationResult<T> {
   ok: true;
@@ -147,6 +156,10 @@ export function validateAndHydrateProject(raw: unknown): ParseResult<Project> {
       return { ok: false, error: 'Layer opacity must be an integer between 0 and 255.' };
     }
     layerIds.add(item.id);
+    const blendMode =
+      typeof item.blendMode === 'string' && ALLOWED_BLEND_MODES.has(item.blendMode as BlendMode)
+        ? (item.blendMode as BlendMode)
+        : undefined;
     layers.push({
       id: item.id,
       name: sanitizeLabel(item.name, 'Layer'),
@@ -154,6 +167,7 @@ export function validateAndHydrateProject(raw: unknown): ParseResult<Project> {
       locked: item.locked,
       opacity: item.opacity,
       ...(typeof item.linked === 'boolean' ? { linked: item.linked } : {}),
+      ...(blendMode && blendMode !== 'normal' ? { blendMode } : {}),
     });
   }
 

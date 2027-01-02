@@ -1,22 +1,44 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Palette, X } from 'lucide-react';
 import { CanvasViewport, type CanvasViewportHandle } from './components/CanvasViewport';
 import { ColorPanel } from './components/ColorPanel';
 import { Header } from './components/Header';
-import { CommandPaletteModal } from './components/modals/CommandPaletteModal';
-import { EffectsModal } from './components/modals/EffectsModal';
-import { ExportModal } from './components/modals/ExportModal';
-import { LegalModal } from './components/modals/LegalModal';
-import { NewSpriteModal } from './components/modals/NewSpriteModal';
-import { ResizeModal } from './components/modals/ResizeModal';
-import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { MobileWorkspaceControls } from './components/MobileWorkspaceControls';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { OptionsBar } from './components/OptionsBar';
 import { PreviewWindow } from './components/PreviewWindow';
 import { Timeline } from './components/Timeline';
 import { Toolbar } from './components/Toolbar';
 import { useEditorStore } from './store/useEditorStore';
 import type { ToolId } from './types/pixel';
+
+const AdjustmentsModal = lazy(() =>
+  import('./components/modals/AdjustmentsModal').then((m) => ({ default: m.AdjustmentsModal })),
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/modals/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal })),
+);
+const EffectsModal = lazy(() =>
+  import('./components/modals/EffectsModal').then((m) => ({ default: m.EffectsModal })),
+);
+const ExportModal = lazy(() =>
+  import('./components/modals/ExportModal').then((m) => ({ default: m.ExportModal })),
+);
+const LegalModal = lazy(() =>
+  import('./components/modals/LegalModal').then((m) => ({ default: m.LegalModal })),
+);
+const NewSpriteModal = lazy(() =>
+  import('./components/modals/NewSpriteModal').then((m) => ({ default: m.NewSpriteModal })),
+);
+const ResizeModal = lazy(() =>
+  import('./components/modals/ResizeModal').then((m) => ({ default: m.ResizeModal })),
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/modals/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal })),
+);
+const SliceSheetModal = lazy(() =>
+  import('./components/modals/SliceSheetModal').then((m) => ({ default: m.SliceSheetModal })),
+);
 
 const SHORTCUT_TOOL_MAP: Record<string, ToolId> = {
   b: 'pencil',
@@ -93,6 +115,9 @@ export default function App() {
         } else if (key === 'a') {
           e.preventDefault();
           store.selectAll();
+        } else if (key === 'i' && e.shiftKey) {
+          e.preventDefault();
+          store.invertSelection();
         } else if (key === 'c') {
           e.preventDefault();
           store.copySelection(false);
@@ -287,16 +312,22 @@ export default function App() {
         onSwapColors={swapColors}
       />
 
-      {/* Active Modal */}
-      {store.activeModal === 'command' && (
-        <CommandPaletteModal store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
-      )}
-      {store.activeModal === 'new' && <NewSpriteModal store={store} />}
-      {store.activeModal === 'export' && <ExportModal store={store} />}
-      {store.activeModal === 'resize' && <ResizeModal store={store} />}
-      {store.activeModal === 'effects' && <EffectsModal store={store} />}
-      {store.activeModal === 'legal' && <LegalModal store={store} />}
-      {store.activeModal === 'shortcuts' && <ShortcutsModal store={store} />}
+      {/* Active Modal (Code-split on demand) */}
+      <Suspense fallback={null}>
+        {store.activeModal === 'command' && (
+          <CommandPaletteModal store={store} onFitView={() => canvasRef.current?.fitToViewport()} />
+        )}
+        {store.activeModal === 'new' && <NewSpriteModal store={store} />}
+        {store.activeModal === 'export' && <ExportModal store={store} />}
+        {store.activeModal === 'resize' && <ResizeModal store={store} />}
+        {store.activeModal === 'effects' && <EffectsModal store={store} />}
+        {store.activeModal === 'adjustments' && <AdjustmentsModal store={store} />}
+        {store.activeModal === 'slice' && <SliceSheetModal store={store} />}
+        {store.activeModal === 'legal' && <LegalModal store={store} />}
+        {store.activeModal === 'shortcuts' && <ShortcutsModal store={store} />}
+      </Suspense>
+
+      <OfflineIndicator />
 
       {/* Subtle Toast Notification with Optional Inline Undo */}
       {store.toast && (

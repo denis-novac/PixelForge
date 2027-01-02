@@ -280,7 +280,7 @@ export function buildSpriteSheet(project: Project, options: ExportOptions): Pack
       layers: project.layers.map((l) => ({
         name: l.name,
         opacity: l.opacity,
-        blendMode: 'normal',
+        blendMode: l.blendMode ?? 'normal',
       })),
     },
   };

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Blend, X } from 'lucide-react';
 import { bufferToCanvas, createEmptyBuffer } from '../../engine/compositor';
 import { applyDropShadow, applyOutline, replaceColorGlobal } from '../../engine/effects';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import { celKey, type EffectsTab } from '../../types/pixel';
 import { hexToRgba, normalizeHex } from '../../utils/color';
@@ -18,7 +19,9 @@ const TABS: Array<{ id: EffectsTab; label: string }> = [
 
 export const EffectsModal: React.FC<EffectsModalProps> = ({ store }) => {
   const tab = store.effectsTab;
+  const dialogRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
+  useFocusTrap(dialogRef, true);
 
   // Outline settings
   const [outlineColor, setOutlineColor] = useState('#181425');
@@ -145,7 +148,10 @@ export const EffectsModal: React.FC<EffectsModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="dialog-enter w-full max-w-2xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div
+        ref={dialogRef}
+        className="dialog-enter w-full max-w-2xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+      >
         <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Blend className="w-4 h-4 text-[#fbbf24]" />

@@ -68,6 +68,16 @@ export const BUILTIN_PALETTES: PalettePreset[] = [
   },
 ];
 
+export const BLEND_MODES: ReadonlyArray<{ id: 'normal' | 'multiply' | 'screen' | 'overlay' | 'add' | 'darken' | 'lighten'; label: string }> = [
+  { id: 'normal', label: 'Normal' },
+  { id: 'multiply', label: 'Multiply' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'overlay', label: 'Overlay' },
+  { id: 'add', label: 'Add' },
+  { id: 'darken', label: 'Darken' },
+  { id: 'lighten', label: 'Lighten' },
+];
+
 export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   brushSize: 1,
   brushShape: 'square',
@@ -83,6 +93,8 @@ export const DEFAULT_TOOL_OPTIONS: ToolOptions = {
   mirrorX: false,
   mirrorY: false,
   tileMode: 'none',
+  selectionShape: 'rect',
+  selectionCombineMode: 'replace',
 };
 
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
@@ -96,6 +108,9 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   canvasBgMode: 'dark',
   canvasBgColor: '#1f2937',
   onionSkin: false,
+  onionSkinPrevCount: 1,
+  onionSkinNextCount: 1,
+  onionSkinOpacity: 28,
   previewScale: 2,
   timelineOpen: true,
   timelineHeight: 224,
@@ -111,7 +126,7 @@ export const TOOL_HINTS: Record<ToolId, string> = {
   rect: 'Drag: rectangle · Shift: constrain square',
   ellipse: 'Drag: ellipse · Shift: constrain circle',
   shade: 'Drag: lighten/darken once per stroke · [/]: size',
-  marquee: 'Drag: select region · Arrow keys: nudge · Ctrl+C/V: copy/paste',
+  marquee: 'Drag: select (Rect/Ellipse/Lasso) · Ctrl+Shift+I: invert · Arrow: nudge',
   wand: 'Click: select matching pixels · Adjust Tolerance in options bar',
   move: 'Drag or Arrow keys: move layer / selection by exact pixels',
 };

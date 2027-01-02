@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, History, Redo2, Search, Undo2 } from 'lucide-react';
 import type { EditorStore } from '../store/useEditorStore';
 import { BUILTIN_PALETTES } from '../utils/constants';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface MenuItem {
   label: string;
@@ -72,6 +73,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       { divider: true, label: '' },
       { label: 'Import Image as New Sprite...', action: () => void store.importImage(true) },
       { label: 'Import Image as New Layer...', action: () => void store.importImage(false) },
+      { label: 'Import Sprite Sheet (Slice Grid)...', action: () => store.setActiveModal('slice') },
       { label: 'Load Reference Overlay...', action: () => void store.loadReferenceImage() },
       { divider: true, label: '' },
       { label: 'Export...', shortcut: 'Ctrl+E', action: () => store.setActiveModal('export') },
@@ -96,6 +98,7 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
       { label: 'Delete Pixels', shortcut: 'Del', action: store.deleteSelectionPixels },
       { divider: true, label: '' },
       { label: 'Select All', shortcut: 'Ctrl+A', action: store.selectAll },
+      { label: 'Invert Selection', shortcut: 'Ctrl+Shift+I', action: store.invertSelection },
       { label: 'Deselect', shortcut: 'Esc', action: store.clearSelection, disabled: !store.selection },
     ],
     Sprite: [
@@ -120,7 +123,12 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           store.setActiveModal('effects');
         },
       },
+      {
+        label: 'Color & Transform Adjustments...',
+        action: () => store.setActiveModal('adjustments'),
+      },
       { divider: true, label: '' },
+      { label: 'Auto-Crop Transparent Borders', action: store.autoCropCanvas },
       { label: 'Resize / Scale Canvas...', action: () => store.setActiveModal('resize') },
       { divider: true, label: '' },
       { label: 'Flip Layer Horizontal', action: () => store.flipSpriteOrLayer('h', 'layer') },
@@ -444,6 +452,9 @@ export const Header: React.FC<HeaderProps> = ({ store, onFitView }) => {
           )}
         </div>
 
+        <div className="hidden lg:block mr-1">
+          <PWAInstallButton compact />
+        </div>
         <div className="w-px h-4 bg-[#262d3b] mx-1 hidden sm:block" />
         <button
           type="button"

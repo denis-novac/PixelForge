@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../../engine/templates';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import { BUILTIN_PALETTES, TOOL_LIST } from '../../utils/constants';
 
@@ -23,6 +24,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ store,
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -38,12 +41,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ store,
       { id: 'save', group: 'File', label: 'Save Project Locally', shortcut: 'Ctrl+S', run: () => { close(); void store.saveLocalFile(false); } },
       { id: 'export', group: 'File', label: 'Export Sprite, GIF or Sheet', shortcut: 'Ctrl+E', keywords: 'png webp jpg gif zip json', run: () => store.setActiveModal('export') },
       { id: 'import-img', group: 'File', label: 'Import Image as Layer', keywords: 'png jpg webp', run: () => { close(); void store.importImage(false); } },
+      { id: 'slice-sheet', group: 'File', label: 'Import Sprite Sheet (Slice Grid)', keywords: 'atlas strip animation', run: () => store.setActiveModal('slice') },
       { id: 'ref-img', group: 'File', label: 'Load Reference Image Overlay', keywords: 'trace guide underlay', run: () => { close(); void store.loadReferenceImage(); } },
 
-      // Effects & Sprite
+      // Selection, Effects & Sprite
+      { id: 'invert-sel', group: 'Edit', label: 'Invert Selection', shortcut: 'Ctrl+Shift+I', keywords: 'marquee inverse', run: () => { close(); store.invertSelection(); } },
+      { id: 'fx-adjust', group: 'Sprite', label: 'Color & Transform Adjustments', keywords: 'hsl hue saturation brightness contrast invert grayscale remap rotate', run: () => store.setActiveModal('adjustments') },
       { id: 'fx-outline', group: 'Effects', label: 'Auto-Outline', keywords: 'border stroke 4-way 8-way', run: () => { store.setEffectsTab('outline'); store.setActiveModal('effects'); } },
       { id: 'fx-shadow', group: 'Effects', label: 'Drop Shadow', keywords: 'shade offset', run: () => { store.setEffectsTab('shadow'); store.setActiveModal('effects'); } },
       { id: 'fx-replace', group: 'Effects', label: 'Replace Color', keywords: 'swap recolor tolerance', run: () => { store.setEffectsTab('replace'); store.setActiveModal('effects'); } },
+      { id: 'auto-crop', group: 'Sprite', label: 'Auto-Crop Transparent Borders', keywords: 'trim bounds tight', run: () => { close(); store.autoCropCanvas(); } },
       { id: 'resize', group: 'Sprite', label: 'Resize or Scale Canvas', keywords: 'dimensions crop', run: () => store.setActiveModal('resize') },
       { id: 'flip-lh', group: 'Sprite', label: 'Flip Layer Horizontal', run: () => { close(); store.flipSpriteOrLayer('h', 'layer'); } },
       { id: 'flip-lv', group: 'Sprite', label: 'Flip Layer Vertical', run: () => { close(); store.flipSpriteOrLayer('v', 'layer'); } },
@@ -144,7 +151,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ store,
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="dialog-enter w-full max-w-lg bg-[#1c202b] border border-[#2f3749] rounded-xl shadow-2xl shadow-black/70 overflow-hidden flex flex-col">
+      <div
+        ref={dialogRef}
+        className="dialog-enter w-full max-w-lg bg-[#1c202b] border border-[#2f3749] rounded-xl shadow-2xl shadow-black/70 overflow-hidden flex flex-col"
+      >
         <div className="px-3.5 py-2.5 border-b border-[#2a3142] flex items-center gap-2.5">
           <Search className="w-4 h-4 text-[#8a94a8] shrink-0" />
           <input

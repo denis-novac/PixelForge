@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import { MAX_CANVAS_SIZE } from '../../utils/constants';
 
@@ -12,6 +13,8 @@ export const ResizeModal: React.FC<ResizeModalProps> = ({ store }) => {
   const [height, setHeight] = useState(store.project.height);
   const [mode, setMode] = useState<'canvas' | 'scale'>('canvas');
   const [anchor, setAnchor] = useState<'center' | 'topleft'>('center');
+  const dialogRef = useRef<HTMLFormElement>(null);
+  useFocusTrap(dialogRef, true);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +32,7 @@ export const ResizeModal: React.FC<ResizeModalProps> = ({ store }) => {
       }}
     >
       <form
+        ref={dialogRef}
         onSubmit={handleSubmit}
         className="w-full max-w-sm bg-[#191c24] border border-[#2d3444] rounded-lg shadow-2xl overflow-hidden"
       >

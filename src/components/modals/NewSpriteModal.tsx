@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, ImagePlus, LayoutTemplate, Trash2, X } from 'lucide-react';
 import { bufferToCanvas, compositeFrame } from '../../engine/compositor';
 import { STARTER_TEMPLATES, type SpriteTemplate } from '../../engine/templates';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import type { EditorStore } from '../../store/useEditorStore';
 import type { BackgroundChoice } from '../../types/pixel';
 import { DEFAULT_CANVAS_PRESETS, MAX_CANVAS_SIZE } from '../../utils/constants';
@@ -44,6 +45,8 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
   const [width, setWidth] = useState(32);
   const [height, setHeight] = useState(32);
   const [bg, setBg] = useState<BackgroundChoice>('transparent');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, true);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +63,10 @@ export const NewSpriteModal: React.FC<NewSpriteModalProps> = ({ store }) => {
         if (e.target === e.currentTarget) store.setActiveModal(null);
       }}
     >
-      <div className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div
+        ref={dialogRef}
+        className="dialog-enter w-full max-w-3xl bg-[#191d27] border border-[#2f3749] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+      >
         <div className="px-4 py-3 bg-[#1f2430] border-b border-[#2a3142] flex items-center justify-between">
           <h2 id="new-sprite-title" className="font-semibold text-[#e6eaf2] text-[14px]">
             New Sprite / Open Project
