@@ -97,7 +97,13 @@ export const AdjustmentsModal: React.FC<AdjustmentsModalProps> = ({ store }) => 
     setAngleDeg(0);
   };
 
+  const isNoOp =
+    (tab === 'hsl' && hueShift === 0 && satShift === 0 && valShift === 0) ||
+    (tab === 'tone' && brightness === 0 && contrast === 0) ||
+    (tab === 'rotate' && ((angleDeg % 360) + 360) % 360 === 0);
+
   const handleApply = () => {
+    if (isNoOp) return;
     const labelMap: Record<AdjustmentTab, string> = {
       hsl: 'HSL Adjustment',
       tone: 'Brightness / Contrast',
@@ -375,8 +381,9 @@ export const AdjustmentsModal: React.FC<AdjustmentsModalProps> = ({ store }) => 
             </button>
             <button
               type="button"
+              disabled={isNoOp}
               onClick={handleApply}
-              className="px-4 py-1.5 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors"
+              className="px-4 py-1.5 rounded-md bg-[#f59e0b] hover:bg-[#fbbf24] text-[#111318] font-semibold text-[12px] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Apply
             </button>

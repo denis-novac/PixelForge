@@ -6,9 +6,7 @@ PixelForge is a 100% client-side static web application with no backend server, 
 
 If you discover a security issue (such as unsafe parsing, prototype pollution, XSS, or CSP violations), please do **not** open a public issue with exploit details.
 
-Instead, report it privately via GitHub Security Advisories at:
-
-- `[GITHUB_REPO_URL]/security/advisories/new`
+Instead, report it privately using **GitHub Security Advisories** in this repository's **Security → Advisories → New draft security advisory** tab.
 
 Please include steps to reproduce, affected browser version, and any relevant test payload. We aim to acknowledge reports promptly and publish fixes in the next patch release.
 

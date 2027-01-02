@@ -1229,22 +1229,28 @@ export function useEditorStore() {
           commitCelEdit('Replace Color', activeLayerId, activeFrameId, before, res.buffer);
         }
       } else {
-        commitStructural('Replace Color', (draft) => {
-          for (const l of draft.layers) {
-            if (scope === 'layer' && l.id !== activeLayerId) continue;
-            if (l.locked) continue;
-            for (const f of draft.frames) {
-              const key = celKey(l.id, f.id);
-              const buf = draft.cels[key];
-              if (!buf) continue;
-              const res = replaceColorGlobal(buf, target, replacement, tolerance);
-              if (res.replacedCount > 0) {
-                draft.cels[key] = res.buffer;
-                totalReplaced += res.replacedCount;
-              }
+        const updates = new Map<string, Uint8ClampedArray>();
+        for (const l of p.layers) {
+          if (scope === 'layer' && l.id !== activeLayerId) continue;
+          if (l.locked) continue;
+          for (const f of p.frames) {
+            const key = celKey(l.id, f.id);
+            const buf = p.cels[key];
+            if (!buf) continue;
+            const res = replaceColorGlobal(buf, target, replacement, tolerance);
+            if (res.replacedCount > 0) {
+              updates.set(key, res.buffer);
+              totalReplaced += res.replacedCount;
             }
           }
-        });
+        }
+        if (totalReplaced > 0) {
+          commitStructural('Replace Color', (draft) => {
+            for (const [key, buf] of updates) {
+              draft.cels[key] = buf;
+            }
+          });
+        }
       }
 
       if (totalReplaced > 0) {
@@ -1515,24 +1521,43 @@ export function useEditorStore() {
           return;
         }
         const after = applyAdjustmentOperation(before, p.width, p.height, op, selection?.mask ?? null);
+        let changed = false;
+        for (let i = 0; i < before.length; i++) {
+          if (before[i] !== after[i]) {
+            changed = true;
+            break;
+          }
+        }
+        if (!changed) {
+          showToast('No pixels changed.', 'info');
+          return;
+        }
         commitCelEdit(label, activeLayerId, activeFrameId, before, after);
       } else {
-        commitStructural(label, (draft) => {
-          for (const l of draft.layers) {
-            if (scope === 'layer' && l.id !== activeLayerId) continue;
-            if (l.locked) continue;
-            for (const f of draft.frames) {
-              const key = celKey(l.id, f.id);
-              const buf = draft.cels[key];
-              if (!buf) continue;
-              draft.cels[key] = applyAdjustmentOperation(
-                buf,
-                draft.width,
-                draft.height,
-                op,
-                null,
-              );
+        const updates = new Map<string, Uint8ClampedArray>();
+        for (const l of p.layers) {
+          if (scope === 'layer' && l.id !== activeLayerId) continue;
+          if (l.locked) continue;
+          for (const f of p.frames) {
+            const key = celKey(l.id, f.id);
+            const buf = p.cels[key];
+            if (!buf) continue;
+            const nextBuf = applyAdjustmentOperation(buf, p.width, p.height, op, null);
+            for (let i = 0; i < buf.length; i++) {
+              if (buf[i] !== nextBuf[i]) {
+                updates.set(key, nextBuf);
+                break;
+              }
             }
+          }
+        }
+        if (updates.size === 0) {
+          showToast('No unlocked pixels changed.', 'info');
+          return;
+        }
+        commitStructural(label, (draft) => {
+          for (const [key, buf] of updates) {
+            draft.cels[key] = buf;
           }
         });
       }
@@ -1599,6 +1624,8 @@ export function useEditorStore() {
     (hex: string) => {
       const norm = normalizeHex(hex);
       if (!norm) return;
+      const cur = projectRef.current;
+      if (cur.palette.includes(norm) || cur.palette.length >= MAX_PALETTE_COLORS) return;
       setProject((p) => {
         if (p.palette.includes(norm) || p.palette.length >= MAX_PALETTE_COLORS) return p;
         const next = { ...p, palette: [...p.palette, norm], updatedAt: Date.now() };
@@ -1614,8 +1641,10 @@ export function useEditorStore() {
     (index: number, hex: string) => {
       const norm = normalizeHex(hex);
       if (!norm) return;
+      const cur = projectRef.current;
+      if (index < 0 || index >= cur.palette.length || cur.palette[index] === norm) return;
       setProject((p) => {
-        if (index < 0 || index >= p.palette.length) return p;
+        if (index < 0 || index >= p.palette.length || p.palette[index] === norm) return p;
         const palette = [...p.palette];
         palette[index] = norm;
         const next = { ...p, palette, updatedAt: Date.now() };
@@ -1630,6 +1659,8 @@ export function useEditorStore() {
   const reorderPaletteColor = useCallback(
     (fromIdx: number, toIdx: number) => {
       if (fromIdx === toIdx) return;
+      const cur = projectRef.current;
+      if (fromIdx < 0 || fromIdx >= cur.palette.length || toIdx < 0 || toIdx >= cur.palette.length) return;
       setProject((p) => {
         if (fromIdx < 0 || fromIdx >= p.palette.length || toIdx < 0 || toIdx >= p.palette.length) return p;
         const palette = [...p.palette];
@@ -1646,6 +1677,8 @@ export function useEditorStore() {
 
   const removePaletteColor = useCallback(
     (index: number) => {
+      const cur = projectRef.current;
+      if (cur.palette.length <= 1 || index < 0 || index >= cur.palette.length) return;
       setProject((p) => {
         if (p.palette.length <= 1 || index < 0 || index >= p.palette.length) return p;
         const palette = p.palette.filter((_, i) => i !== index);

@@ -5,6 +5,7 @@ import {
   canvasToBlob,
   exportAnimatedGifBlob,
   exportFrameSequenceZip,
+  packSpriteSheetLayout,
   renderPalettePngCanvas,
   renderSingleFrameCanvas,
 } from '../../engine/exporters';
@@ -259,13 +260,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({ store }) => {
     { id: 'palette', label: 'Palette', shortLabel: 'Palette' },
   ];
 
+  const exactSheetDims = useMemo(() => {
+    if (options.tab !== 'spritesheet') return null;
+    const frameCount = Math.max(1, animatedFrames.length);
+    return packSpriteSheetLayout(
+      frameCount,
+      store.project.width * options.scale,
+      store.project.height * options.scale,
+      options.sheetLayout,
+      options.sheetColumns,
+      options.sheetPadding,
+      options.sheetMargin,
+    );
+  }, [
+    options.tab,
+    options.scale,
+    options.sheetLayout,
+    options.sheetColumns,
+    options.sheetPadding,
+    options.sheetMargin,
+    animatedFrames.length,
+    store.project.width,
+    store.project.height,
+  ]);
+
   const outW =
-    options.tab === 'spritesheet' && sheetPreview
-      ? Math.round((sheetPreview.sheetWidth / Math.min(options.scale, 4)) * options.scale)
+    options.tab === 'spritesheet' && exactSheetDims
+      ? exactSheetDims.sheetW
       : store.project.width * options.scale;
   const outH =
-    options.tab === 'spritesheet' && sheetPreview
-      ? Math.round((sheetPreview.sheetHeight / Math.min(options.scale, 4)) * options.scale)
+    options.tab === 'spritesheet' && exactSheetDims
+      ? exactSheetDims.sheetH
       : store.project.height * options.scale;
 
   return (

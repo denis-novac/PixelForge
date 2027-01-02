@@ -241,7 +241,15 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({ store, compactHeader = f
               }}
               onPointerUp={(e) => {
                 draggingSvRef.current = false;
-                e.currentTarget.releasePointerCapture(e.pointerId);
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              }}
+              onPointerCancel={(e) => {
+                draggingSvRef.current = false;
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
               }}
             />
           </div>

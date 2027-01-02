@@ -147,7 +147,7 @@ export const TOOL_LIST: ToolMeta[] = [
   { id: 'rect', label: 'Rectangle', shortcut: 'U', description: 'Outline or filled rectangle (Shift for square)' },
   { id: 'ellipse', label: 'Ellipse', shortcut: 'O', description: 'Midpoint ellipse (Shift for circle)' },
   { id: 'shade', label: 'Shading Brush', shortcut: 'D', description: 'Lighten or darken pixels in controlled steps' },
-  { id: 'marquee', label: 'Rectangular Marquee', shortcut: 'M', description: 'Select rectangular region' },
+  { id: 'marquee', label: 'Marquee Select', shortcut: 'M', description: 'Select rectangular, elliptical, or freehand lasso region' },
   { id: 'wand', label: 'Magic Wand', shortcut: 'W', description: 'Select contiguous matching pixels' },
   { id: 'move', label: 'Move', shortcut: 'V', description: 'Move active layer or current selection' },
 ];
